@@ -1,0 +1,48 @@
+name: C++ CI
+
+on:
+  pull_request: {}
+  push:
+    branches:
+      - "{{ default_branch }}"
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: {% raw %}${{ github.workflow }}-${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Static Analysis, Format, Clang-Tidy, Cppcheck, and Policy
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lint-cpp.yml
+
+  unit:
+    name: Unit Tests and GCC Coverage
+    needs:
+      - lint
+    permissions:
+      contents: read
+    uses: ./.github/workflows/unit-cpp.yml
+
+  security:
+    name: Hardened Build, Checksec, SAST, OPA, SBOM, and CVE Scan
+    needs:
+      - lint
+    permissions:
+      contents: read
+      security-events: write  # Upload Trivy SARIF report
+    uses: ./.github/workflows/security-cpp.yml
+
+  deep:
+    name: ASan/UBSan, TSan, Valgrind, libFuzzer, and ABI
+    needs:
+      - unit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deep-cpp.yml

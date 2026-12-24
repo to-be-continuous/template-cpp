@@ -1,0 +1,183 @@
+#include <{{ cpp_namespace }}/core.hpp>
+
+#include <array>
+#include <string>
+#include <thread>
+{% if test_framework == 'gtest' %}
+#include <gtest/gtest.h>
+{% elif test_framework == 'catch2' %}
+#include <catch2/catch_test_macros.hpp>
+{% else %}
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+{% endif %}
+using {{ cpp_namespace }}::clamp_score;
+using {{ cpp_namespace }}::normalize_label;
+using {{ cpp_namespace }}::parse_positive_int;
+using {{ cpp_namespace }}::ScoreBounds;
+{% if cpp_standard == '23' %}
+using {{ cpp_namespace }}::ParseError;
+{% endif %}
+{%- if test_framework == 'gtest' %}
+TEST(CoreTest, ClampScoreRespectsBounds) {
+  constexpr ScoreBounds kBounds{.lower = 10, .upper = 50};
+  EXPECT_EQ(clamp_score(5, kBounds), 10);
+  EXPECT_EQ(clamp_score(25, kBounds), 25);
+  EXPECT_EQ(clamp_score(75, kBounds), 50);
+  EXPECT_EQ(clamp_score(20, ScoreBounds{.lower = 40, .upper = 10}), 40);
+}
+
+TEST(CoreTest, ParsePositiveIntHandlesValidAndInvalidInputs) {
+  const auto valid = parse_positive_int("12345");
+  ASSERT_TRUE(valid.has_value());
+  EXPECT_EQ(valid.value_or(0U), 12345U);
+
+  const auto empty = parse_positive_int("");
+  EXPECT_FALSE(empty.has_value());
+{%- if cpp_standard == '23' %}
+  EXPECT_EQ(empty.error(), ParseError::Empty);
+{%- endif %}
+
+  const auto zero = parse_positive_int("0");
+  EXPECT_FALSE(zero.has_value());
+{%- if cpp_standard == '23' %}
+  EXPECT_EQ(zero.error(), ParseError::InvalidFormat);
+{%- endif %}
+
+  const auto bad = parse_positive_int("12a");
+  EXPECT_FALSE(bad.has_value());
+{%- if cpp_standard == '23' %}
+  EXPECT_EQ(bad.error(), ParseError::InvalidFormat);
+{%- endif %}
+
+  const auto overflow = parse_positive_int("99999999999999999999999999");
+  EXPECT_FALSE(overflow.has_value());
+{%- if cpp_standard == '23' %}
+  EXPECT_EQ(overflow.error(), ParseError::Overflow);
+{%- endif %}
+}
+
+TEST(CoreTest, NormalizeLabelTrimsLowercasesAndCollapsesWhitespace) {
+  EXPECT_EQ(normalize_label("  Hello\t World \n "), "hello-world");
+  EXPECT_EQ(normalize_label("   \r\n\t "), "");
+  EXPECT_EQ(normalize_label("Strict_CPP23"), "strict_cpp23");
+}
+
+TEST(CoreTest, ConcurrentReadsAreDataRaceFree) {
+  std::array<std::string, 2> results{};
+  {
+    const std::jthread first([&results]() { results[0] = normalize_label("  Alpha  One "); });
+    const std::jthread second([&results]() { results[1] = normalize_label("  Beta\tTwo  "); });
+  }
+  EXPECT_EQ(results[0], "alpha-one");
+  EXPECT_EQ(results[1], "beta-two");
+}
+{%- elif test_framework == 'catch2' %}
+TEST_CASE("clamp_score respects bounds", "[core]") {
+  constexpr ScoreBounds kBounds{.lower = 10, .upper = 50};
+  REQUIRE(clamp_score(5, kBounds) == 10);
+  REQUIRE(clamp_score(25, kBounds) == 25);
+  REQUIRE(clamp_score(75, kBounds) == 50);
+  REQUIRE(clamp_score(20, ScoreBounds{.lower = 40, .upper = 10}) == 40);
+}
+
+TEST_CASE("parse_positive_int handles valid and invalid inputs", "[core]") {
+  const auto valid = parse_positive_int("12345");
+  REQUIRE(valid.has_value());
+  REQUIRE(valid.value_or(0U) == 12345U);
+
+  const auto empty = parse_positive_int("");
+  REQUIRE_FALSE(empty.has_value());
+{%- if cpp_standard == '23' %}
+  REQUIRE(empty.error() == ParseError::Empty);
+{%- endif %}
+
+  const auto zero = parse_positive_int("0");
+  REQUIRE_FALSE(zero.has_value());
+{%- if cpp_standard == '23' %}
+  REQUIRE(zero.error() == ParseError::InvalidFormat);
+{%- endif %}
+
+  const auto bad = parse_positive_int("12a");
+  REQUIRE_FALSE(bad.has_value());
+{%- if cpp_standard == '23' %}
+  REQUIRE(bad.error() == ParseError::InvalidFormat);
+{%- endif %}
+
+  const auto overflow = parse_positive_int("99999999999999999999999999");
+  REQUIRE_FALSE(overflow.has_value());
+{%- if cpp_standard == '23' %}
+  REQUIRE(overflow.error() == ParseError::Overflow);
+{%- endif %}
+}
+
+TEST_CASE("normalize_label trims lowercases and collapses whitespace", "[core]") {
+  REQUIRE(normalize_label("  Hello\t World \n ") == "hello-world");
+  REQUIRE(normalize_label("   \r\n\t ").empty());
+  REQUIRE(normalize_label("Strict_CPP20") == "strict_cpp20");
+}
+
+TEST_CASE("concurrent reads are data-race free", "[core][concurrency]") {
+  std::array<std::string, 2> results{};
+  {
+    const std::jthread first([&results]() { results[0] = normalize_label("  Alpha  One "); });
+    const std::jthread second([&results]() { results[1] = normalize_label("  Beta\tTwo  "); });
+  }
+  REQUIRE(results[0] == "alpha-one");
+  REQUIRE(results[1] == "beta-two");
+}
+{%- else %}
+TEST_CASE("clamp_score respects bounds") {
+  constexpr ScoreBounds kBounds{.lower = 10, .upper = 50};
+  CHECK(clamp_score(5, kBounds) == 10);
+  CHECK(clamp_score(25, kBounds) == 25);
+  CHECK(clamp_score(75, kBounds) == 50);
+  CHECK(clamp_score(20, ScoreBounds{.lower = 40, .upper = 10}) == 40);
+}
+
+TEST_CASE("parse_positive_int handles valid and invalid inputs") {
+  const auto valid = parse_positive_int("12345");
+  REQUIRE(valid.has_value());
+  CHECK(valid.value_or(0U) == 12345U);
+
+  const auto empty = parse_positive_int("");
+  CHECK_FALSE(empty.has_value());
+{%- if cpp_standard == '23' %}
+  CHECK(empty.error() == ParseError::Empty);
+{%- endif %}
+
+  const auto zero = parse_positive_int("0");
+  CHECK_FALSE(zero.has_value());
+{%- if cpp_standard == '23' %}
+  CHECK(zero.error() == ParseError::InvalidFormat);
+{%- endif %}
+
+  const auto bad = parse_positive_int("12a");
+  CHECK_FALSE(bad.has_value());
+{%- if cpp_standard == '23' %}
+  CHECK(bad.error() == ParseError::InvalidFormat);
+{%- endif %}
+
+  const auto overflow = parse_positive_int("99999999999999999999999999");
+  CHECK_FALSE(overflow.has_value());
+{%- if cpp_standard == '23' %}
+  CHECK(overflow.error() == ParseError::Overflow);
+{%- endif %}
+}
+
+TEST_CASE("normalize_label trims lowercases and collapses whitespace") {
+  CHECK(normalize_label("  Hello\t World \n ") == "hello-world");
+  CHECK(normalize_label("   \r\n\t ").empty());
+  CHECK(normalize_label("Strict_CPP23") == "strict_cpp23");
+}
+
+TEST_CASE("concurrent reads are data-race free") {
+  std::array<std::string, 2> results{};
+  {
+    const std::jthread first([&results]() { results[0] = normalize_label("  Alpha  One "); });
+    const std::jthread second([&results]() { results[1] = normalize_label("  Beta\tTwo  "); });
+  }
+  CHECK(results[0] == "alpha-one");
+  CHECK(results[1] == "beta-two");
+}
+{%- endif %}

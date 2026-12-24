@@ -1,0 +1,18 @@
+#include <{{ cpp_namespace }}/core.hpp>
+
+#include <cstdint>
+#include <iostream>
+
+int main() {
+  constexpr std::int64_t kSampleScore = 120;
+  constexpr std::int64_t kMinScore = 0;
+  constexpr std::int64_t kMaxScore = 100;
+  constexpr {{ cpp_namespace }}::ScoreBounds kBounds{.lower = kMinScore, .upper = kMaxScore};
+
+  const auto label = {{ cpp_namespace }}::normalize_label("  {{ project_name }} Ready  ");
+  const auto clamped = {{ cpp_namespace }}::clamp_score(kSampleScore, kBounds);
+  const auto parsed = {{ cpp_namespace }}::parse_positive_int("42");
+
+  std::cout << label << " score=" << clamped << " parsed=" << parsed.value_or(0U) << '\n';
+  return 0;
+}

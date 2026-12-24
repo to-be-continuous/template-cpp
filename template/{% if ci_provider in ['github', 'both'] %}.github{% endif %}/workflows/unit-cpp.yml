@@ -1,0 +1,24 @@
+name: C++ Unit Tests and Coverage
+
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  unit:
+    name: Clang Debug CTest and GCC Coverage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Nix and C++ toolchain
+        uses: ./.github/actions/setup-nix-cpp
+
+      - name: Run strict C++ unit gates
+        run: nix develop --command ./scripts/verify-cpp.sh --unit

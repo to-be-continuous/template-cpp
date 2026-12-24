@@ -1,0 +1,6 @@
+# zizmor strict config (auto-discovered by `zizmor --persona=pedantic .github`)
+rules:
+  # actionlint 1.7.x does not support GitHub's newer `$/...` self-repository syntax yet.
+  # Keep standard `./.github/...` paths so both actionlint and GitHub Actions stay green.
+  self-repository:
+    disable: true

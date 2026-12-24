@@ -1,0 +1,27 @@
+# Stack Rules — C++{{ cpp_standard }} ({{ project_name }}, {{ project_type }}, {{ test_framework }})
+
+## Commands
+
+- Fast lint and static analysis gate: `./scripts/verify-cpp.sh --lint`
+- Unit tests and coverage gate (Clang Debug + GCC coverage): `./scripts/verify-cpp.sh --unit`
+- Security hardening, checksec, SAST, OPA, SBOM, and CVE scan: `./scripts/verify-cpp.sh --security`
+- Deep sanitizers, Valgrind, libFuzzer{% if project_type == 'library' %}, and ABI{% endif %}: `./scripts/verify-cpp.sh --deep`
+- Individual deep targets: `./scripts/verify-cpp.sh --sanitizers`, `--fuzz`{% if project_type == 'library' %}, `--abi`{% endif %}
+- Full gate: `./scripts/verify-cpp.sh --all`
+- Format Nix, Shell, TOML, C++, and CMake files: `nix fmt`
+
+## Strict C++ Rules (Zero Tolerance)
+
+- Never use raw owning `new`, `delete`, `malloc`, `calloc`, `realloc`, or `free`. Use RAII (`std::unique_ptr`, `std::make_unique`, STL containers).
+- Never return or store dangling `std::string_view` or `std::span` references to temporary objects or local variables.
+- Keep headers ODR-safe: mark free functions and variables defined in `.hpp` files `inline` or `constexpr`, and never write `using namespace` in headers.
+- Mark value-returning functions `[[nodiscard]]`, mark single-argument constructors `explicit`, and prefer the Rule of Zero (or define all five special members explicitly).
+- Eliminate implicit narrowing conversions and signed/unsigned mismatches (`-Wconversion -Wsign-conversion -Werror`). Forbid C-style casts, `reinterpret_cast`, and `const_cast`.
+- Initialize every variable at declaration and check `std::expected` / `std::optional` before accessing the contained value.
+- Never use unsafe C string or shell APIs (`strcpy`, `strcat`, `sprintf`, `vsprintf`, `gets`, `system`).
+- Keep functions small and clear (cyclomatic complexity <= 15, NLOC <= 80, parameters <= 6 via `lizard`).
+- Keep `build/clang-*` and `build/gcc-*` strictly separated so `compile_commands.json` stays clean. Never edit generated files under `build/`; reconfigure with `cmake --preset <name>` after adding source files.
+- Never disable sanitizers, compiler warnings (`-Werror`), STL hardening (`_GLIBCXX_ASSERTIONS` / `_LIBCPP_HARDENING_MODE_EXTENSIVE`), `.clang-tidy` (`WarningsAsErrors`), or `policy/cpp.rego`.
+- Child templates extend via `CMakePresets.json` (`inherits`), `nix/parts/20-*.nix`, `scripts/verify.d/*/*.sh`, `policy/*.rego`, `policy/semgrep-*.yml`, `.agents/stack-*.md`, and `.gitignore.d/20-*.ignore`.
+- Validate CI workflow edits locally before pushing (`actionlint`, `zizmor --persona=pedantic`, `check-jsonschema --builtin-schema gitlab-ci`).
+- Stop after 3 consecutive failures on the same error and report the exact blocker.

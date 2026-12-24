@@ -1,0 +1,7 @@
+deep:cpp:
+  extends: .cpp-nix-base
+  stage: deep
+  needs:
+    - unit:cpp
+  script:
+    - nix develop --command ./scripts/verify-cpp.sh --deep

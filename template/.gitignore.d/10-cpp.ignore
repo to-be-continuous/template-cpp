@@ -1,0 +1,18 @@
+# Managed by template-cpp (synced to .git/info/exclude by nix/parts/00-harness.nix)
+build/
+CMakeUserPresets.json
+compile_commands.json
+coverage/
+coverage.xml
+*.gcda
+*.gcno
+*.gcov
+*.sarif
+*.cdx.json
+checksec-*.json
+crash-*
+leak-*
+oom-*
+timeout-*
+.ccache/
+.cache/

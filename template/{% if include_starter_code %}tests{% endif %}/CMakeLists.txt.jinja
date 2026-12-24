@@ -1,0 +1,42 @@
+{% if test_framework == 'gtest' -%}
+find_package(GTest REQUIRED)
+include(GoogleTest)
+{% elif test_framework == 'catch2' -%}
+find_package(Catch2 3 REQUIRED)
+include(Catch)
+{% else -%}
+find_package(doctest REQUIRED)
+{% endif %}
+add_executable(test_core test_core.cpp)
+
+target_link_libraries(
+    test_core
+    PRIVATE
+{%- if project_type == 'executable' %}
+        {{ project_name }}::core
+{%- else %}
+        {{ project_name }}::{{ project_name }}
+{%- endif %}
+{%- if test_framework == 'gtest' %}
+        GTest::gtest_main
+{%- elif test_framework == 'catch2' %}
+        Catch2::Catch2WithMain
+{%- else %}
+        doctest::doctest
+{%- endif %}
+        project_warnings
+        project_hardening
+        project_sanitizers
+        project_coverage
+)
+{% if test_framework == 'gtest' %}
+gtest_discover_tests(test_core)
+{%- elif test_framework == 'catch2' %}
+catch_discover_tests(test_core)
+{%- else %}
+add_test(NAME test_core COMMAND test_core)
+{%- endif %}
+{%- if project_type == 'executable' %}
+
+add_test(NAME {{ project_name }}_cli_smoke COMMAND "$<TARGET_FILE:{{ project_name }}>")
+{%- endif %}

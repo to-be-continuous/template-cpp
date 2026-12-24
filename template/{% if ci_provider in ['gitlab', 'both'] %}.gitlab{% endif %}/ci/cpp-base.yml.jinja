@@ -1,0 +1,46 @@
+.cpp-nix-base:
+  image: nixos/nix:2.28.1
+  interruptible: true
+  variables:
+    NIX_ABORT_ON_WARN: "true"
+    CCACHE_DIR: "$CI_PROJECT_DIR/.cache/ccache"
+  cache:
+    key:
+      files:
+        - flake.lock
+    paths:
+      - .cache/ccache
+  before_script:
+    - mkdir -p ~/.config/nix
+    - |
+      cat <<'EOF' > ~/.config/nix/nix.conf
+      experimental-features = nix-command flakes
+      abort-on-warn = true
+      accept-flake-config = true
+      EOF
+{%- if binary_cache == "cachix" %}
+    - |
+      if [ -n "${CACHIX_CACHE_NAME:-}" ]; then
+        nix profile install nixpkgs#cachix
+        cachix use "$CACHIX_CACHE_NAME"
+      fi
+{%- elif binary_cache == "attic" %}
+    - |
+      if [ -n "${ATTIC_ENDPOINT:-}" ] && [ -n "${ATTIC_TOKEN:-}" ]; then
+        nix profile install nixpkgs#attic-client
+        attic login ci "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+        attic use "${ATTIC_CACHE_NAME:-main}"
+      fi
+{%- elif binary_cache == "harmonia" %}
+    - |
+      if [ -n "${HARMONIA_URL:-}" ] && [ -n "${HARMONIA_PUBLIC_KEY:-}" ]; then
+        printf 'extra-substituters = %s\nextra-trusted-public-keys = %s\n' \
+          "$HARMONIA_URL" "$HARMONIA_PUBLIC_KEY" >> ~/.config/nix/nix.conf
+      fi
+{%- elif binary_cache == "niks3" %}
+    - |
+      if [ -n "${NIKS3_URL:-}" ] && [ -n "${NIKS3_PUBLIC_KEY:-}" ]; then
+        printf 'extra-substituters = %s\nextra-trusted-public-keys = %s\n' \
+          "$NIKS3_URL" "$NIKS3_PUBLIC_KEY" >> ~/.config/nix/nix.conf
+      fi
+{%- endif %}

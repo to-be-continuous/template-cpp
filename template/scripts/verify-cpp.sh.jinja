@@ -1,0 +1,415 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export NIX_ABORT_ON_WARN=true
+MODE="${1:---lint}"
+PROJECT_TYPE="{{ project_type }}"
+PROJECT_NAME="{{ project_name }}"
+CPP_STANDARD="{{ cpp_standard }}"
+TEST_FRAMEWORK="{{ test_framework }}"
+FUZZ_TIME="${CPP_FUZZ_TIME:-5}"
+
+run_quiet() {
+  local label="$1"
+  shift
+  local out
+  if ! out="$("$@" 2>&1)"; then
+    echo "FAIL [$label]: $*"
+    echo "$out"
+    return 1
+  fi
+  echo "PASS [$label]"
+}
+
+{% raw %}has_cpp_sources() {
+  find . -maxdepth 4 \( -path './src/*' -o -path './include/*' -o -path './tests/*' -o -path './fuzz/*' \) \
+    \( -name '*.cpp' -o -name '*.cc' -o -name '*.cxx' -o -name '*.hpp' -o -name '*.h' \) \
+    -print -quit | grep -q .
+}
+
+has_cpp_tests() {
+  [[ -f tests/CMakeLists.txt ]]
+}
+
+has_cpp_fuzzers() {
+  [[ -f fuzz/CMakeLists.txt ]]
+}
+
+run_shellcheck() {
+  shopt -s globstar nullglob
+  local files=(scripts/**/*.sh .githooks/*)
+  if ((${#files[@]} > 0)); then
+    shellcheck --severity=style "${files[@]}"
+  fi
+}
+
+run_gitlab_schema() {
+  shopt -s nullglob
+  local files=()
+  if [[ -f .gitlab-ci.yml ]]; then
+    files+=(.gitlab-ci.yml)
+  fi
+  files+=(.gitlab/ci/*.yml)
+  if ((${#files[@]} > 0)); then
+    check-jsonschema --builtin-schema gitlab-ci "${files[@]}"
+  fi
+}
+
+run_header_self_contained() {
+  local tmp_dir
+  tmp_dir="$(mktemp -d)"
+  trap 'rm -rf "$tmp_dir"' RETURN
+  local header rel tu
+  while IFS= read -r -d '' header; do
+    rel="${header#include/}"
+    tu="$tmp_dir/check.cpp"
+    printf '#include <%s>\n' "$rel" >"$tu"
+    clang++ "-std=c++${CPP_STANDARD}" -c -o "$tmp_dir/check.o" \
+      -Wall -Wextra -Wpedantic -Werror -Iinclude "$tu"
+  done < <(find include -type f \( -name '*.hpp' -o -name '*.h' \) -print0)
+}
+
+run_clang_tidy() {
+  local db="build/clang-debug/compile_commands.json"
+  if [[ ! -f $db ]]; then
+    return 0
+  fi
+  local files=()
+  local entry
+  while IFS= read -r entry; do
+    [[ -n $entry && -f $entry ]] && files+=("$entry")
+  done < <(jq -r '.[].file' "$db" | sort -u)
+  if ((${#files[@]} > 0)); then
+    clang-tidy -p build/clang-debug \
+      --header-filter="^${PWD}/(include|src)/" \
+      "${files[@]}"
+  fi
+}
+
+run_cppcheck() {
+  local db="build/clang-debug/compile_commands.json"
+  if [[ ! -f $db ]]; then
+    return 0
+  fi
+  local lib_args=(--library=std)
+  if [[ $TEST_FRAMEWORK == "gtest" ]]; then
+    lib_args+=(--library=googletest)
+  fi
+  cppcheck \
+    "${lib_args[@]}" \
+    --project="$db" \
+    --enable=warning,style,performance,portability \
+    --error-exitcode=1 \
+    --inline-suppr \
+    --suppress=missingIncludeSystem \
+    --suppress=unmatchedSuppression \
+    --suppress=checkersReport \
+    --suppress='*:/nix/store/*' \
+    --suppress='*:*/build/*' \
+    --suppress='*:*/_deps/*' \
+    -i build
+}
+
+run_lizard() {
+  local dirs=()
+  [[ -d include ]] && dirs+=(include)
+  [[ -d src ]] && dirs+=(src)
+  if ((${#dirs[@]} > 0)); then
+    lizard -l cpp -C 15 -L 80 -a 6 "${dirs[@]}"
+  fi
+}
+
+run_gcovr() {
+  local filters=()
+  [[ -d src ]] && filters+=(--filter 'src/')
+  [[ -d include ]] && filters+=(--filter 'include/')
+  gcovr \
+    --root . \
+    build/gcc-coverage \
+    --gcov-executable "${GCOV:-gcov}" \
+    "${filters[@]}" \
+    --exclude '/nix/store/' \
+    --exclude 'build/' \
+    --exclude 'tests/' \
+    --exclude 'fuzz/' \
+    --exclude-throw-branches \
+    --exclude-unreachable-branches \
+    --fail-under-line 80 \
+    --fail-under-branch 70 \
+    --print-summary
+}
+
+find_shared_lib() {
+  local build_dir="$1"
+  find "$build_dir" -maxdepth 2 -type f -name "lib${PROJECT_NAME}.so*" | sort | tail -n 1
+}
+
+run_checksec_policy() {
+  local artifact=""
+  if [[ $PROJECT_TYPE == "executable" ]]; then
+    artifact="build/gcc-release-hardened/${PROJECT_NAME}"
+  elif [[ $PROJECT_TYPE == "library" ]]; then
+    artifact="$(find_shared_lib build/gcc-release-hardened)"
+  else
+    return 0
+  fi
+  if [[ -z $artifact || ! -f $artifact ]]; then
+    return 0
+  fi
+  checksec file "$artifact" -o json --no-banner --no-warnings >checksec-cpp.json
+  conftest test --policy policy checksec-cpp.json
+}
+
+run_semgrep() {
+  shopt -s nullglob
+  local configs=(policy/semgrep-*.yml)
+  local args=()
+  local cfg
+  for cfg in "${configs[@]}"; do
+    args+=(--config "$cfg")
+  done
+  if ((${#args[@]} > 0)); then
+    SEMGREP_SEND_METRICS=off semgrep "${args[@]}" --metrics=off --error --quiet \
+      --exclude build --exclude .direnv --exclude coverage --exclude policy .
+  fi
+}
+
+run_conftest_presets() {
+  shopt -s nullglob
+  local policies=(policy/*.rego)
+  if ((${#policies[@]} > 0)); then
+    conftest test --policy policy CMakePresets.json cmake/presets/cpp-base.json
+  fi
+}
+
+run_syft_sbom() {
+  syft dir:. \
+    --exclude './build/**' \
+    --exclude './.direnv/**' \
+    --exclude './coverage/**' \
+    -o cyclonedx-json=sbom-cpp.cdx.json
+}
+
+run_trivy_fs() {
+  trivy fs \
+    --skip-dirs build \
+    --skip-dirs .direnv \
+    --skip-dirs .git \
+    --skip-dirs coverage \
+    --scanners vuln,secret,misconfig \
+    --severity HIGH,CRITICAL \
+    --exit-code 1 \
+    --format sarif \
+    --output trivy-cpp.sarif \
+    .
+}
+
+run_asan_ubsan() {
+  cmake --preset clang-asan-ubsan
+  cmake --build --preset clang-asan-ubsan
+  ctest --preset clang-asan-ubsan --output-on-failure
+}
+
+run_tsan() {
+  cmake --preset clang-tsan
+  cmake --build --preset clang-tsan
+  ctest --preset clang-tsan --output-on-failure
+}
+
+run_valgrind() {
+  cmake --preset clang-debug
+  cmake --build --preset clang-debug
+  if [[ -x build/clang-debug/tests/test_core ]]; then
+    valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 \
+      ./build/clang-debug/tests/test_core
+  fi
+}
+
+run_libfuzzer() {
+  cmake --preset clang-fuzz
+  cmake --build --preset clang-fuzz
+  if [[ -x build/clang-fuzz/fuzz/fuzz_core ]]; then
+    ./build/clang-fuzz/fuzz/fuzz_core "-max_total_time=${FUZZ_TIME}"
+  fi
+}
+
+run_abi_check() {
+  cmake --preset clang-debug
+  cmake --build --preset clang-debug
+  local lib
+  lib="$(find_shared_lib build/clang-debug)"
+  if [[ -z $lib || ! -f $lib ]]; then
+    echo "Expected shared library under build/clang-debug for ABI inspection."
+    return 1
+  fi
+  local abi_out="build/clang-debug/${PROJECT_NAME}.abi.xml"
+  abidw --out-file "$abi_out" "$lib"
+  if [[ -f abi/baseline.xml ]]; then
+    abidiff abi/baseline.xml "$abi_out"
+  fi
+}
+
+run_hooks() {
+  local phase="$1"
+  local dir="scripts/verify.d/$phase"
+  local failed=0
+  local hook
+  shopt -s nullglob
+  for hook in "$dir"/*.sh; do
+    if [[ -x $hook ]]; then
+      run_quiet "hook:${phase}:$(basename "$hook" .sh)" "$hook" || failed=1
+    elif [[ -f $hook ]]; then
+      run_quiet "hook:${phase}:$(basename "$hook" .sh)" bash "$hook" || failed=1
+    fi
+  done
+  return "$failed"
+}
+
+run_lint() {
+  local failed=0
+
+  run_quiet "treefmt" nix fmt -- --fail-on-change || failed=1
+  run_quiet "statix" statix check . || failed=1
+  run_quiet "deadnix" deadnix --fail . || failed=1
+  run_quiet "nixf-tidy" ./scripts/check-nixf.sh || failed=1
+  run_quiet "flake-checker" flake-checker --fail-mode || failed=1
+  run_quiet "shellcheck" run_shellcheck || failed=1
+  run_quiet "yamllint" yamllint -s . || failed=1
+  run_quiet "secrets" betterleaks dir . --redact || failed=1
+
+  if [[ -f .gitlab-ci.yml || -d .gitlab/ci ]]; then
+    run_quiet "gitlab-ci-schema" run_gitlab_schema || failed=1
+  fi
+
+  if [[ -d .github ]]; then
+    run_quiet "actionlint" actionlint || failed=1
+    run_quiet "zizmor" zizmor --persona=pedantic .github || failed=1
+  fi
+
+  if has_cpp_sources; then
+    run_quiet "cmake-configure-clang" cmake --preset clang-debug || failed=1
+    run_quiet "cmake-build-clang" cmake --build --preset clang-debug || failed=1
+    if [[ $PROJECT_TYPE == "header-only" && -d include ]]; then
+      run_quiet "header-self-contained" run_header_self_contained || failed=1
+    fi
+    run_quiet "clang-tidy" run_clang_tidy || failed=1
+    run_quiet "cppcheck" run_cppcheck || failed=1
+    run_quiet "lizard" run_lizard || failed=1
+  else
+    echo "PASS [cpp-lint] (no C++ sources yet)"
+  fi
+
+  run_hooks lint || failed=1
+
+  return "$failed"
+}
+
+run_unit() {
+  local failed=0
+
+  if has_cpp_tests; then
+    run_quiet "cmake-configure-clang-debug" cmake --preset clang-debug || failed=1
+    run_quiet "cmake-build-clang-debug" cmake --build --preset clang-debug || failed=1
+    run_quiet "ctest-clang-debug" ctest --preset clang-debug --output-on-failure || failed=1
+
+    run_quiet "cmake-configure-gcc-coverage" cmake --preset gcc-coverage || failed=1
+    run_quiet "cmake-build-gcc-coverage" cmake --build --preset gcc-coverage || failed=1
+    run_quiet "ctest-gcc-coverage" ctest --preset gcc-coverage --output-on-failure || failed=1
+    run_quiet "gcovr" run_gcovr || failed=1
+  else
+    echo "PASS [cpp-unit] (no C++ tests yet)"
+  fi
+
+  run_hooks unit || failed=1
+
+  return "$failed"
+}
+
+run_security() {
+  local failed=0
+
+  if has_cpp_sources; then
+    run_quiet "cmake-configure-gcc-hardened" cmake --preset gcc-release-hardened || failed=1
+    run_quiet "cmake-build-gcc-hardened" cmake --build --preset gcc-release-hardened || failed=1
+    if [[ $PROJECT_TYPE != "header-only" ]]; then
+      run_quiet "checksec-opa" run_checksec_policy || failed=1
+    fi
+  else
+    echo "PASS [cpp-hardened-build] (no C++ sources yet)"
+  fi
+
+  run_quiet "semgrep" run_semgrep || failed=1
+  run_quiet "conftest-opa" run_conftest_presets || failed=1
+  run_quiet "sbom-syft" run_syft_sbom || failed=1
+  run_quiet "trivy-fs" run_trivy_fs || failed=1
+
+  run_hooks security || failed=1
+
+  return "$failed"
+}
+
+run_sanitizers_suite() {
+  local failed=0
+  if has_cpp_tests; then
+    run_quiet "asan-ubsan" run_asan_ubsan || failed=1
+    run_quiet "tsan" run_tsan || failed=1
+    run_quiet "valgrind" run_valgrind || failed=1
+  else
+    echo "PASS [cpp-sanitizers] (no C++ tests yet)"
+  fi
+  return "$failed"
+}
+
+run_fuzz_suite() {
+  local failed=0
+  if has_cpp_fuzzers; then
+    run_quiet "libfuzzer" run_libfuzzer || failed=1
+  else
+    echo "PASS [cpp-fuzz] (no C++ fuzzers yet)"
+  fi
+  return "$failed"
+}
+
+run_abi_suite() {
+  local failed=0
+  if [[ $PROJECT_TYPE == "library" ]] && has_cpp_sources; then
+    run_quiet "abi-libabigail" run_abi_check || failed=1
+  else
+    echo "PASS [cpp-abi] (not a compiled library)"
+  fi
+  return "$failed"
+}
+
+run_deep() {
+  local failed=0
+
+  run_sanitizers_suite || failed=1
+  run_fuzz_suite || failed=1
+  if [[ $PROJECT_TYPE == "library" ]] && has_cpp_sources; then
+    run_quiet "abi-libabigail" run_abi_check || failed=1
+  fi
+
+  run_hooks deep || failed=1
+
+  return "$failed"
+}
+
+case "$MODE" in
+--lint) run_lint ;;
+--unit) run_unit ;;
+--security) run_security ;;
+--deep) run_deep ;;
+--sanitizers) run_sanitizers_suite ;;
+--fuzz) run_fuzz_suite ;;
+--abi) run_abi_suite ;;
+--all)
+  run_lint
+  run_unit
+  run_security
+  run_deep
+  ;;
+*)
+  echo "Usage: $0 [--lint|--unit|--security|--deep|--sanitizers|--fuzz|--abi|--all]" >&2
+  exit 2
+  ;;
+esac{% endraw %}

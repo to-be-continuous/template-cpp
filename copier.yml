@@ -1,0 +1,99 @@
+_subdirectory: template
+_templates_suffix: .jinja
+_answers_file: .copier-answers.cpp.yml
+
+project_type:
+  type: str
+  choices:
+    - executable
+    - library
+    - header-only
+  default: executable
+  help: C++ project layout (executable, library, or header-only)
+
+project_name:
+  type: str
+  help: Project name (lowercase, digits, hyphen, or underscore; matches template-base)
+  validator: "{% if not (project_name | regex_search('^[a-z][a-z0-9_-]*$')) %}Use only [a-z0-9_-] starting with a letter.{% endif %}"
+
+cpp_namespace:
+  type: str
+  default: "{{ project_name | replace('-', '_') }}"
+  help: Primary C++ namespace and public include directory name (snake_case)
+  validator: "{% if not (cpp_namespace | regex_search('^[a-z][a-z0-9_]*$')) %}Use only [a-z0-9_] starting with a letter.{% endif %}"
+
+project_description:
+  type: str
+  default: Strict modern C++ project
+  help: Short project description (CMakeLists.txt, README.md, flake.nix)
+
+author:
+  type: str
+  default: Pythonpoison48
+  help: Author or maintainer name
+
+license:
+  type: str
+  default: MIT
+  help: SPDX license identifier
+
+default_branch:
+  type: str
+  default: main
+  help: Default Git branch for CI rules
+
+cpp_standard:
+  type: str
+  choices:
+    - "23"
+    - "20"
+  default: "23"
+  help: ISO C++ language standard (23 or 20)
+
+test_framework:
+  type: str
+  choices:
+    - gtest
+    - catch2
+    - doctest
+  default: gtest
+  help: C++ unit test framework (gtest, catch2, or doctest)
+
+include_starter_code:
+  type: bool
+  default: true
+  help: Generate starter include/, src/, tests/, and fuzz/ files (set false when overlaying a child framework template)
+
+ci_provider:
+  type: str
+  choices:
+    - both
+    - github
+    - gitlab
+    - none
+  default: both
+  help: CI/CD platform configuration to generate
+
+binary_cache:
+  type: str
+  choices:
+    - cachix
+    - attic
+    - harmonia
+    - niks3
+    - none
+  default: cachix
+  help: External Nix binary cache configured in CI
+
+_message_after_copy: |
+  Strict C++{{ cpp_standard }} harness ({{ project_type }}, {{ test_framework }}) initialized for {{ project_name }}.
+  Next steps:
+    1. If not already applied, overlay template-base first with:
+         lint_command="./scripts/verify-cpp.sh --lint"
+         test_command="./scripts/verify-cpp.sh --unit"
+    2. Initialize Git and lock Nix inputs:
+         git init && git add . && nix flake update
+    3. Install Git hooks:
+         nix develop --command lefthook install
+    4. Run all quality gates:
+         nix develop --command ./scripts/verify-cpp.sh --all

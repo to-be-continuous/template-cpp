@@ -1,0 +1,20 @@
+# {{ project_name }}
+
+{{ project_description }}
+
+## Quickstart (Nix + CMake + Ninja)
+
+```bash
+git init && git add .
+nix flake update
+nix develop --command ./scripts/verify-cpp.sh --lint
+nix develop --command ./scripts/verify-cpp.sh --unit
+```
+
+## Quality Gates
+
+- `./scripts/verify-cpp.sh --lint` — Nix/Shell/YAML/CI checks, `clang-format` + `gersemi` (`nix fmt`), strict `clang-debug` build (`-Werror`), `clang-tidy` (`WarningsAsErrors: '*'`), `cppcheck`, `lizard`, and `scripts/verify.d/lint/*.sh`.
+- `./scripts/verify-cpp.sh --unit` — `clang-debug` `ctest` (hardened STL), `gcc-coverage` `ctest`, `gcovr` coverage (line >= 80%, branch >= 70%), and `scripts/verify.d/unit/*.sh`.
+- `./scripts/verify-cpp.sh --security` — OpenSSF `gcc-release-hardened` build, `checksec` + OPA `conftest` (`policy/*.rego`), `semgrep` (`policy/semgrep-*.yml`), `syft` CycloneDX SBOM, `trivy fs` (SARIF), and `scripts/verify.d/security/*.sh`.
+- `./scripts/verify-cpp.sh --deep` — `clang-asan-ubsan`, `clang-tsan`, `valgrind`, `libFuzzer`{% if project_type == 'library' %}, `abidw` ABI capture{% endif %}, and `scripts/verify.d/deep/*.sh`.
+- `./scripts/verify-cpp.sh --all` — Run every gate in order.

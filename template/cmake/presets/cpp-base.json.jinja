@@ -1,0 +1,174 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 28,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "cpp-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_CXX_SCAN_FOR_MODULES": "OFF",
+        "CMAKE_CXX_STANDARD": "{{ cpp_standard }}",
+        "CMAKE_CXX_STANDARD_REQUIRED": "ON",
+        "CMAKE_CXX_EXTENSIONS": "OFF",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
+        "PROJECT_WARNINGS_AS_ERRORS": "ON",
+        "PROJECT_ENABLE_STL_HARDENING": "ON"
+      }
+    },
+    {
+      "name": "cpp-clang-base",
+      "hidden": true,
+      "inherits": "cpp-base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "cpp-gcc-base",
+      "hidden": true,
+      "inherits": "cpp-base",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++"
+      }
+    },
+    {
+      "name": "clang-debug",
+      "displayName": "Clang Debug (hardened STL, -Werror)",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "clang-asan-ubsan",
+      "displayName": "Clang ASan + UBSan",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-asan-ubsan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "PROJECT_ENABLE_ASAN": "ON",
+        "PROJECT_ENABLE_UBSAN": "ON",
+        "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "clang-tsan",
+      "displayName": "Clang ThreadSanitizer",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-tsan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "PROJECT_ENABLE_TSAN": "ON",
+        "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "clang-fuzz",
+      "displayName": "Clang libFuzzer + ASan + UBSan",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-fuzz",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "BUILD_SHARED_LIBS": "OFF",
+        "PROJECT_ENABLE_ASAN": "ON",
+        "PROJECT_ENABLE_UBSAN": "ON",
+        "PROJECT_ENABLE_FUZZER": "ON",
+        "PROJECT_BUILD_TESTS": "OFF",
+        "PROJECT_BUILD_FUZZERS": "ON"
+      }
+    },
+    {
+      "name": "gcc-coverage",
+      "displayName": "GCC Debug Coverage",
+      "inherits": "cpp-gcc-base",
+      "binaryDir": "${sourceDir}/build/gcc-coverage",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PROJECT_ENABLE_COVERAGE": "ON",
+        "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "gcc-release-hardened",
+      "displayName": "GCC Release Hardened (OpenSSF + STL)",
+      "inherits": "cpp-gcc-base",
+      "binaryDir": "${sourceDir}/build/gcc-release-hardened",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PROJECT_ENABLE_HARDENING": "ON",
+        "PROJECT_BUILD_TESTS": "OFF",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "clang-debug",
+      "configurePreset": "clang-debug"
+    },
+    {
+      "name": "clang-asan-ubsan",
+      "configurePreset": "clang-asan-ubsan"
+    },
+    {
+      "name": "clang-tsan",
+      "configurePreset": "clang-tsan"
+    },
+    {
+      "name": "clang-fuzz",
+      "configurePreset": "clang-fuzz"
+    },
+    {
+      "name": "gcc-coverage",
+      "configurePreset": "gcc-coverage"
+    },
+    {
+      "name": "gcc-release-hardened",
+      "configurePreset": "gcc-release-hardened"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "clang-debug",
+      "configurePreset": "clang-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang-asan-ubsan",
+      "configurePreset": "clang-asan-ubsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang-tsan",
+      "configurePreset": "clang-tsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "gcc-coverage",
+      "configurePreset": "gcc-coverage",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

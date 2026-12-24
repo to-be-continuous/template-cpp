@@ -1,0 +1,37 @@
+name: Test C++ Copier Template
+
+on:
+  pull_request: {}
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-matrix:
+    name: Render and Verify C++ Template Variants and 3-Layer Inheritance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout template-cpp
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Determinate Nix
+        uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f  # v3.25.0
+        with:
+          extra-conf: |
+            abort-on-warn = true
+            accept-flake-config = true
+
+      - name: Run Copier matrix and inheritance verification
+        run: |
+          nix shell nixpkgs#python313 nixpkgs#copier --command \
+            python3 tests/test_template.py

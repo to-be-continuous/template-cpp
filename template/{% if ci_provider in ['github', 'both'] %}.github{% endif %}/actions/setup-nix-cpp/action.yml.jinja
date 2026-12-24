@@ -1,0 +1,104 @@
+name: Setup Nix and C++ Toolchain Cache
+description: Install Determinate Nix with strict abort-on-warn and optional binary cache for C++ builds
+{% if binary_cache != "none" %}
+inputs:
+{%- if binary_cache == "cachix" %}
+  cachix-name:
+    description: Cachix cache name
+    required: false
+    default: ""
+  cachix-auth-token:
+    description: Cachix auth token (optional, required for push)
+    required: false
+    default: ""
+{%- elif binary_cache == "attic" %}
+  attic-endpoint:
+    description: Attic endpoint URL
+    required: false
+    default: ""
+  attic-token:
+    description: Attic auth token
+    required: false
+    default: ""
+  attic-cache-name:
+    description: Attic cache name
+    required: false
+    default: main
+{%- elif binary_cache == "harmonia" %}
+  harmonia-url:
+    description: Harmonia substituter URL
+    required: false
+    default: ""
+  harmonia-public-key:
+    description: Harmonia public signing key
+    required: false
+    default: ""
+{%- elif binary_cache == "niks3" %}
+  niks3-url:
+    description: niks3 substituter URL
+    required: false
+    default: ""
+  niks3-public-key:
+    description: niks3 public signing key
+    required: false
+    default: ""
+{%- endif %}
+{% endif %}
+runs:
+  using: composite
+  steps:
+    - name: Install Determinate Nix
+      uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f  # v3.25.0
+      with:
+        extra-conf: |
+          abort-on-warn = true
+          accept-flake-config = true
+{%- if binary_cache == "cachix" %}
+
+    - name: Configure Cachix
+      if: {% raw %}${{ inputs.cachix-name != '' }}{% endraw %}
+      uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d  # v18.0.0
+      with:
+        name: {% raw %}${{ inputs.cachix-name }}{% endraw %}
+        authToken: {% raw %}${{ inputs.cachix-auth-token }}{% endraw %}
+{%- elif binary_cache == "attic" %}
+
+    - name: Configure Attic
+      shell: bash
+      env:
+        ATTIC_ENDPOINT: {% raw %}${{ inputs.attic-endpoint }}{% endraw %}
+        ATTIC_TOKEN: {% raw %}${{ inputs.attic-token }}{% endraw %}
+        ATTIC_CACHE_NAME: {% raw %}${{ inputs.attic-cache-name }}{% endraw %}
+      run: |
+        if [[ -n "$ATTIC_ENDPOINT" && -n "$ATTIC_TOKEN" ]]; then
+          nix profile install nixpkgs#attic-client
+          attic login ci "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+          attic use "$ATTIC_CACHE_NAME"
+        fi
+{%- elif binary_cache == "harmonia" %}
+
+    - name: Configure Harmonia substituter
+      shell: bash
+      env:
+        HARMONIA_URL: {% raw %}${{ inputs.harmonia-url }}{% endraw %}
+        HARMONIA_PUBLIC_KEY: {% raw %}${{ inputs.harmonia-public-key }}{% endraw %}
+      run: |
+        if [[ -n "$HARMONIA_URL" && -n "$HARMONIA_PUBLIC_KEY" ]]; then
+          mkdir -p ~/.config/nix
+          printf 'extra-substituters = %s\nextra-trusted-public-keys = %s\n' \
+            "$HARMONIA_URL" "$HARMONIA_PUBLIC_KEY" >> ~/.config/nix/nix.conf
+        fi
+{%- elif binary_cache == "niks3" %}
+
+    - name: Configure niks3 substituter
+      shell: bash
+      env:
+        NIKS3_URL: {% raw %}${{ inputs.niks3-url }}{% endraw %}
+        NIKS3_PUBLIC_KEY: {% raw %}${{ inputs.niks3-public-key }}{% endraw %}
+      run: |
+        if [[ -n "$NIKS3_URL" && -n "$NIKS3_PUBLIC_KEY" ]]; then
+          mkdir -p ~/.config/nix
+          printf 'extra-substituters = %s\nextra-trusted-public-keys = %s\n' \
+            "$NIKS3_URL" "$NIKS3_PUBLIC_KEY" >> ~/.config/nix/nix.conf
+        fi
+{%- endif %}

@@ -1,0 +1,129 @@
+package main
+
+import rego.v1
+
+# 1. Root CMakePresets.json must include the composable cpp-base presets file.
+deny contains msg if {
+	input.include
+	input.version < 6
+	msg := sprintf("CMakePresets.json version must be >= 6 (found %v).", [input.version])
+}
+
+deny contains msg if {
+	input.include
+	not "cmake/presets/cpp-base.json" in input.include
+	msg := "CMakePresets.json must include 'cmake/presets/cpp-base.json'."
+}
+
+# 2. Base presets must declare every required Clang and GCC build preset.
+required_presets := {
+	"clang-debug",
+	"clang-asan-ubsan",
+	"clang-tsan",
+	"clang-fuzz",
+	"gcc-coverage",
+	"gcc-release-hardened",
+}
+
+preset_names contains p.name if {
+	some p in input.configurePresets
+}
+
+deny contains msg if {
+	input.configurePresets
+	some req in required_presets
+	not req in preset_names
+	msg := sprintf("cmake/presets/cpp-base.json must declare configurePreset '%s'.", [req])
+}
+
+# 3. Enforce strict baseline flags in cpp-base preset.
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "cpp-base"
+	p.cacheVariables.CMAKE_EXPORT_COMPILE_COMMANDS != "ON"
+	msg := "cpp-base preset must set CMAKE_EXPORT_COMPILE_COMMANDS=ON."
+}
+
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "cpp-base"
+	p.cacheVariables.CMAKE_CXX_EXTENSIONS != "OFF"
+	msg := "cpp-base preset must set CMAKE_CXX_EXTENSIONS=OFF."
+}
+
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "cpp-base"
+	p.cacheVariables.PROJECT_WARNINGS_AS_ERRORS != "ON"
+	msg := "cpp-base preset must set PROJECT_WARNINGS_AS_ERRORS=ON."
+}
+
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "cpp-base"
+	p.cacheVariables.PROJECT_ENABLE_STL_HARDENING != "ON"
+	msg := "cpp-base preset must set PROJECT_ENABLE_STL_HARDENING=ON."
+}
+
+# 4. Enforce hardening and sanitizer flags in dedicated presets.
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "gcc-release-hardened"
+	p.cacheVariables.PROJECT_ENABLE_HARDENING != "ON"
+	msg := "gcc-release-hardened preset must set PROJECT_ENABLE_HARDENING=ON."
+}
+
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "clang-asan-ubsan"
+	p.cacheVariables.PROJECT_ENABLE_ASAN != "ON"
+	msg := "clang-asan-ubsan preset must set PROJECT_ENABLE_ASAN=ON."
+}
+
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "clang-asan-ubsan"
+	p.cacheVariables.PROJECT_ENABLE_UBSAN != "ON"
+	msg := "clang-asan-ubsan preset must set PROJECT_ENABLE_UBSAN=ON."
+}
+
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "clang-tsan"
+	p.cacheVariables.PROJECT_ENABLE_TSAN != "ON"
+	msg := "clang-tsan preset must set PROJECT_ENABLE_TSAN=ON."
+}
+
+# 5. Enforce OpenSSF ELF mitigations on checksec JSON output.
+deny contains msg if {
+	input.checks
+	input.checks.relro.value != "Full RELRO"
+	msg := sprintf("Binary '%s' must enable Full RELRO (found '%s').", [input.name, input.checks.relro.value])
+}
+
+deny contains msg if {
+	input.checks
+	input.checks.nx.value != "NX enabled"
+	msg := sprintf("Binary '%s' must enable NX stack protection (found '%s').", [input.name, input.checks.nx.value])
+}
+
+deny contains msg if {
+	input.checks
+	input.checks.rpath.value != "No RPATH"
+	msg := sprintf("Binary '%s' must not embed legacy RPATH (found '%s').", [input.name, input.checks.rpath.value])
+}
+{% if project_type == 'executable' %}
+deny contains msg if {
+	input.checks
+	input.checks.pie.value != "PIE Enabled"
+	msg := sprintf("Executable '%s' must be built as PIE (found '%s').", [input.name, input.checks.pie.value])
+}
+{% elif project_type == 'library' %}
+allowed_lib_pie := {"DSO", "PIE Enabled"}
+
+deny contains msg if {
+	input.checks
+	not input.checks.pie.value in allowed_lib_pie
+	msg := sprintf("Shared library '%s' must be built as PIC DSO (found '%s').", [input.name, input.checks.pie.value])
+}
+{% endif %}

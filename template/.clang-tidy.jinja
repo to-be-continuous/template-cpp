@@ -1,0 +1,21 @@
+Checks: >-
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  google-build-using-namespace,
+  google-explicit-constructor,
+  misc-const-correctness,
+  misc-definitions-in-headers,
+  misc-include-cleaner,
+  misc-unused-*,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  performance-*
+WarningsAsErrors: '*'
+FormatStyle: file
+CheckOptions:
+  - key: misc-include-cleaner.IgnoreHeaders
+    value: 'gtest/.*;catch2/.*;doctest/.*'

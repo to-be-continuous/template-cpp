@@ -1,0 +1,32 @@
+#include <{{ cpp_namespace }}/core.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  if (data == nullptr) {
+    return 0;
+  }
+
+  constexpr std::int64_t kMinFuzzScore = 0;
+  constexpr std::int64_t kMaxFuzzScore = 1000;
+  constexpr {{ cpp_namespace }}::ScoreBounds kBounds{
+      .lower = kMinFuzzScore,
+      .upper = kMaxFuzzScore,
+  };
+
+  const std::span<const std::uint8_t> bytes{data, size};
+  std::string input;
+  input.reserve(bytes.size());
+  for (const std::uint8_t byte : bytes) {
+    input.push_back(static_cast<char>(byte));
+  }
+
+  const auto parsed = {{ cpp_namespace }}::parse_positive_int(input);
+  const auto label = {{ cpp_namespace }}::normalize_label(input);
+  const auto length = static_cast<std::int64_t>(label.size());
+  const auto clamped = {{ cpp_namespace }}::clamp_score(length, kBounds);
+  return (parsed.has_value() || clamped >= kMinFuzzScore) ? 0 : 1;
+}

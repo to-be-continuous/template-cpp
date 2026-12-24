@@ -1,0 +1,106 @@
+#include <{{ cpp_namespace }}/core.hpp>
+
+#include <cstdint>
+{%- if cpp_standard == '23' %}
+#include <expected>
+{%- endif %}
+#include <limits>
+{%- if cpp_standard == '20' %}
+#include <optional>
+{%- endif %}
+#include <string>
+#include <string_view>
+
+namespace {{ cpp_namespace }} {
+
+namespace {
+
+[[nodiscard]] constexpr bool is_ascii_space(char ch) noexcept {
+  return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
+}
+
+[[nodiscard]] constexpr char to_ascii_lower(char ch) noexcept {
+  constexpr int kAsciiCaseOffset = 'a' - 'A';
+  if (ch >= 'A' && ch <= 'Z') {
+    return static_cast<char>(static_cast<int>(ch) + kAsciiCaseOffset);
+  }
+  return ch;
+}
+
+} // namespace
+
+Score clamp_score(Score value, ScoreBounds bounds) noexcept {
+  if (bounds.lower > bounds.upper) {
+    return bounds.lower;
+  }
+  if (value < bounds.lower) {
+    return bounds.lower;
+  }
+  if (value > bounds.upper) {
+    return bounds.upper;
+  }
+  return value;
+}
+
+ParseResult parse_positive_int(std::string_view text) noexcept {
+  constexpr std::uint64_t kDecimalBase = 10U;
+  constexpr std::uint64_t kMaxValue = std::numeric_limits<std::uint64_t>::max();
+
+  if (text.empty()) {
+{%- if cpp_standard == '23' %}
+    return std::unexpected(ParseError::Empty);
+{%- else %}
+    return std::nullopt;
+{%- endif %}
+  }
+
+  std::uint64_t result = 0U;
+  for (const char ch : text) {
+    if (ch < '0' || ch > '9') {
+{%- if cpp_standard == '23' %}
+      return std::unexpected(ParseError::InvalidFormat);
+{%- else %}
+      return std::nullopt;
+{%- endif %}
+    }
+    const auto digit = static_cast<std::uint64_t>(ch - '0');
+    if (result > (kMaxValue - digit) / kDecimalBase) {
+{%- if cpp_standard == '23' %}
+      return std::unexpected(ParseError::Overflow);
+{%- else %}
+      return std::nullopt;
+{%- endif %}
+    }
+    result = (result * kDecimalBase) + digit;
+  }
+
+  if (result == 0U) {
+{%- if cpp_standard == '23' %}
+    return std::unexpected(ParseError::InvalidFormat);
+{%- else %}
+    return std::nullopt;
+{%- endif %}
+  }
+  return result;
+}
+
+std::string normalize_label(std::string_view raw) {
+  std::string out;
+  out.reserve(raw.size());
+
+  bool pending_sep = false;
+  for (const char ch : raw) {
+    if (is_ascii_space(ch)) {
+      pending_sep = !out.empty();
+      continue;
+    }
+    if (pending_sep) {
+      out.push_back('-');
+      pending_sep = false;
+    }
+    out.push_back(to_ascii_lower(ch));
+  }
+  return out;
+}
+
+} // namespace {{ cpp_namespace }}

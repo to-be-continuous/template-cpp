@@ -1,0 +1,13 @@
+add_executable(fuzz_core fuzz_core.cpp)
+
+{% if project_type == 'executable' -%}
+target_link_libraries(fuzz_core PRIVATE {{ project_name }}::core)
+{% else -%}
+target_link_libraries(fuzz_core PRIVATE {{ project_name }}::{{ project_name }})
+{% endif -%}
+target_link_libraries(
+    fuzz_core
+    PRIVATE project_warnings project_hardening project_sanitizers
+)
+
+target_link_options(fuzz_core PRIVATE -fsanitize=fuzzer)

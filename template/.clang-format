@@ -1,0 +1,13 @@
+BasedOnStyle: LLVM
+Standard: Latest
+ColumnLimit: 100
+AccessModifierOffset: -2
+IndentWidth: 2
+PointerAlignment: Left
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+NamespaceIndentation: None
+FixNamespaceComments: true

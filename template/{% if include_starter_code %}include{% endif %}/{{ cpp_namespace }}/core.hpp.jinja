@@ -1,0 +1,143 @@
+#pragma once
+
+#include <cstdint>
+{%- if cpp_standard == '23' %}
+#include <expected>
+{%- endif %}
+{%- if project_type == 'header-only' %}
+#include <limits>
+{%- endif %}
+{%- if cpp_standard == '20' %}
+#include <optional>
+{%- endif %}
+#include <string>
+#include <string_view>
+{%- if project_type == 'library' %}
+
+#include <{{ cpp_namespace }}/export.hpp>
+{%- endif %}
+
+namespace {{ cpp_namespace }} {
+
+using Score = std::int64_t;
+
+struct ScoreBounds {
+  Score lower;
+  Score upper;
+};
+{% if cpp_standard == '23' %}
+enum class ParseError : std::uint8_t {
+  Empty,
+  InvalidFormat,
+  Overflow,
+};
+
+using ParseResult = std::expected<std::uint64_t, ParseError>;
+{% else %}
+using ParseResult = std::optional<std::uint64_t>;
+{% endif %}
+{%- if project_type == 'header-only' %}
+namespace detail {
+
+[[nodiscard]] constexpr bool is_ascii_space(char ch) noexcept {
+  return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
+}
+
+[[nodiscard]] constexpr char to_ascii_lower(char ch) noexcept {
+  constexpr int kAsciiCaseOffset = 'a' - 'A';
+  if (ch >= 'A' && ch <= 'Z') {
+    return static_cast<char>(static_cast<int>(ch) + kAsciiCaseOffset);
+  }
+  return ch;
+}
+
+} // namespace detail
+
+[[nodiscard]] constexpr Score clamp_score(Score value, ScoreBounds bounds) noexcept {
+  if (bounds.lower > bounds.upper) {
+    return bounds.lower;
+  }
+  if (value < bounds.lower) {
+    return bounds.lower;
+  }
+  if (value > bounds.upper) {
+    return bounds.upper;
+  }
+  return value;
+}
+
+[[nodiscard]] inline ParseResult parse_positive_int(std::string_view text) noexcept {
+  constexpr std::uint64_t kDecimalBase = 10U;
+  constexpr std::uint64_t kMaxValue = std::numeric_limits<std::uint64_t>::max();
+
+  if (text.empty()) {
+{%- if cpp_standard == '23' %}
+    return std::unexpected(ParseError::Empty);
+{%- else %}
+    return std::nullopt;
+{%- endif %}
+  }
+
+  std::uint64_t result = 0U;
+  for (const char ch : text) {
+    if (ch < '0' || ch > '9') {
+{%- if cpp_standard == '23' %}
+      return std::unexpected(ParseError::InvalidFormat);
+{%- else %}
+      return std::nullopt;
+{%- endif %}
+    }
+    const auto digit = static_cast<std::uint64_t>(ch - '0');
+    if (result > (kMaxValue - digit) / kDecimalBase) {
+{%- if cpp_standard == '23' %}
+      return std::unexpected(ParseError::Overflow);
+{%- else %}
+      return std::nullopt;
+{%- endif %}
+    }
+    result = (result * kDecimalBase) + digit;
+  }
+
+  if (result == 0U) {
+{%- if cpp_standard == '23' %}
+    return std::unexpected(ParseError::InvalidFormat);
+{%- else %}
+    return std::nullopt;
+{%- endif %}
+  }
+  return result;
+}
+
+[[nodiscard]] inline std::string normalize_label(std::string_view raw) {
+  std::string out;
+  out.reserve(raw.size());
+
+  bool pending_sep = false;
+  for (const char ch : raw) {
+    if (detail::is_ascii_space(ch)) {
+      pending_sep = !out.empty();
+      continue;
+    }
+    if (pending_sep) {
+      out.push_back('-');
+      pending_sep = false;
+    }
+    out.push_back(detail::to_ascii_lower(ch));
+  }
+  return out;
+}
+{%- elif project_type == 'library' %}
+[[nodiscard]] {{ cpp_namespace | upper }}_EXPORT Score clamp_score(Score value, ScoreBounds bounds) noexcept;
+
+[[nodiscard]] {{ cpp_namespace | upper }}_EXPORT ParseResult parse_positive_int(std::string_view text) noexcept;
+
+[[nodiscard]] {{ cpp_namespace | upper }}_EXPORT std::string normalize_label(std::string_view raw);
+{%- else %}
+[[nodiscard]] Score clamp_score(Score value, ScoreBounds bounds) noexcept;
+
+[[nodiscard]] ParseResult parse_positive_int(std::string_view text) noexcept;
+
+[[nodiscard]] std::string normalize_label(std::string_view raw);
+{%- endif %}
+
+} // namespace {{ cpp_namespace }}

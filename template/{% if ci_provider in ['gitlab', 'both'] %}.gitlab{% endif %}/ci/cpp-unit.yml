@@ -1,0 +1,7 @@
+unit:cpp:
+  extends: .cpp-nix-base
+  stage: unit
+  needs:
+    - lint:cpp
+  script:
+    - nix develop --command ./scripts/verify-cpp.sh --unit

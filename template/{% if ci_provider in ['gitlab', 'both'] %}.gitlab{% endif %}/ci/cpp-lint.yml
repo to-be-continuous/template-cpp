@@ -1,0 +1,6 @@
+lint:cpp:
+  extends: .cpp-nix-base
+  stage: lint
+  script:
+    - nix develop --command ./scripts/verify-cpp.sh --lint
+    - nix develop --command betterleaks git .

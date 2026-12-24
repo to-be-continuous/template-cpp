@@ -1,0 +1,74 @@
+rules:
+  - id: cpp-no-raw-new-delete
+    languages: [cpp]
+    severity: ERROR
+    message: Do not use raw new or delete. Use RAII smart pointers (std::unique_ptr, std::make_unique) or STL containers.
+    pattern-either:
+      - pattern: new $TYPE(...)
+      - pattern: new $TYPE[...]
+      - pattern: delete $PTR
+      - pattern: delete[] $PTR
+    paths:
+      exclude:
+        - "build/"
+        - ".direnv/"
+        - "coverage/"
+        - "policy/"
+
+  - id: cpp-no-raw-malloc-free
+    languages: [cpp]
+    severity: ERROR
+    message: Do not use C heap allocation (malloc/calloc/realloc/free). Use RAII containers or smart pointers.
+    pattern-either:
+      - pattern: malloc(...)
+      - pattern: calloc(...)
+      - pattern: realloc(...)
+      - pattern: free(...)
+    paths:
+      exclude:
+        - "build/"
+        - ".direnv/"
+        - "coverage/"
+        - "policy/"
+
+  - id: cpp-no-reinterpret-cast
+    languages: [cpp]
+    severity: ERROR
+    message: Avoid reinterpret_cast; use std::bit_cast or safe typed views instead.
+    pattern: reinterpret_cast<$TYPE>($EXPR)
+    paths:
+      exclude:
+        - "build/"
+        - ".direnv/"
+        - "coverage/"
+        - "policy/"
+
+  - id: cpp-no-const-cast
+    languages: [cpp]
+    severity: ERROR
+    message: Avoid const_cast; preserve const correctness across interfaces.
+    pattern: const_cast<$TYPE>($EXPR)
+    paths:
+      exclude:
+        - "build/"
+        - ".direnv/"
+        - "coverage/"
+        - "policy/"
+
+  - id: cpp-no-unsafe-c-functions
+    languages: [cpp]
+    severity: ERROR
+    message: Do not call unsafe C string or shell functions (system, strcpy, strcat, sprintf, vsprintf, gets).
+    pattern-either:
+      - pattern: system(...)
+      - pattern: strcpy(...)
+      - pattern: strcat(...)
+      - pattern: sprintf(...)
+      - pattern: vsprintf(...)
+      - pattern: gets(...)
+    paths:
+      exclude:
+        - "build/"
+        - ".direnv/"
+        - "coverage/"
+        - "policy/"

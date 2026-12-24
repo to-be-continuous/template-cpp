@@ -1,0 +1,16 @@
+security:cpp:
+  extends: .cpp-nix-base
+  stage: security
+  needs:
+    - lint:cpp
+  script:
+    - nix develop --command ./scripts/verify-cpp.sh --security
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - trivy-cpp.sarif
+      - sbom-cpp.cdx.json
+      - checksec-cpp.json
+    reports:
+      cyclonedx: sbom-cpp.cdx.json
