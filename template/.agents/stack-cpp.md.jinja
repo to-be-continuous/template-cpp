@@ -7,6 +7,8 @@
 - Security hardening, checksec, SAST, OPA, SBOM, and CVE scan: `./scripts/verify-cpp.sh --security`
 - Deep sanitizers, Valgrind, libFuzzer{% if project_type == 'library' %}, and ABI{% endif %}: `./scripts/verify-cpp.sh --deep`
 - Individual deep targets: `./scripts/verify-cpp.sh --sanitizers`, `--fuzz`{% if project_type == 'library' %}, `--abi`{% endif %}
+- Performance benchmark, regression, binary, and compile-time gate: `./scripts/verify-cpp.sh --perf`
+- Local profiling and optimization scripts: `./scripts/perf/`
 - Full gate: `./scripts/verify-cpp.sh --all`
 - Format Nix, Shell, TOML, C++, and CMake files: `nix fmt`
 
@@ -25,3 +27,14 @@
 - Child templates extend via `CMakePresets.json` (`inherits`), `nix/parts/20-*.nix`, `scripts/verify.d/*/*.sh`, `policy/*.rego`, `policy/semgrep-*.yml`, `.agents/stack-*.md`, and `.gitignore.d/20-*.ignore`.
 - Validate CI workflow edits locally before pushing (`actionlint`, `zizmor --persona=pedantic`, `check-jsonschema --builtin-schema gitlab-ci`).
 - Stop after 3 consecutive failures on the same error and report the exact blocker.
+
+## Performance Measurement Rules
+
+- Measure before you optimize. Do not guess bottlenecks.
+- Protect benchmark inputs and outputs from dead-code elimination. Use `benchmark::DoNotOptimize` with a non-`const` lvalue plus `benchmark::ClobberMemory()`, or use `ankerl::nanobench::doNotOptimizeAway`.
+- Use `std::chrono::steady_clock` for elapsed time. Do not use `std::chrono::system_clock` or `std::chrono::high_resolution_clock`.
+- Record tail latency with `hdr_record_corrected_value` to prevent Coordinated Omission.
+- Do not benchmark or profile `-O0` builds. Use `clang-benchmark`, `gcc-benchmark`, or `clang-profile` presets (`-fno-omit-frame-pointer`, `-Wl,--build-id`).
+- Validate microbenchmark gains with end-to-end macrobenchmarks (`hyperfine`) and non-parametric tests (`scripts/perf/compare-benchmarks.py` with Mann-Whitney U and Cliff's delta).
+- Do not disable `perf` checks. Do not commit raw `perf/` artifacts.
+- Child templates extend performance checks via `scripts/verify.d/perf/*.sh`.

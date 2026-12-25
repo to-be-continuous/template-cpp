@@ -13,6 +13,7 @@ rules:
         - "build/"
         - ".direnv/"
         - "coverage/"
+        - "perf/"
         - "policy/"
 
   - id: cpp-no-raw-malloc-free
@@ -29,6 +30,7 @@ rules:
         - "build/"
         - ".direnv/"
         - "coverage/"
+        - "perf/"
         - "policy/"
 
   - id: cpp-no-reinterpret-cast
@@ -41,6 +43,7 @@ rules:
         - "build/"
         - ".direnv/"
         - "coverage/"
+        - "perf/"
         - "policy/"
 
   - id: cpp-no-const-cast
@@ -53,6 +56,7 @@ rules:
         - "build/"
         - ".direnv/"
         - "coverage/"
+        - "perf/"
         - "policy/"
 
   - id: cpp-no-unsafe-c-functions
@@ -71,4 +75,5 @@ rules:
         - "build/"
         - ".direnv/"
         - "coverage/"
+        - "perf/"
         - "policy/"

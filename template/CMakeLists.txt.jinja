@@ -14,6 +14,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(PROJECT_BUILD_TESTS "Build unit test suite" ON)
 option(PROJECT_BUILD_FUZZERS "Build libFuzzer targets" OFF)
+option(PROJECT_BUILD_BENCHMARKS "Build C++ benchmark targets" OFF)
 {%- if project_type == 'library' %}
 option(BUILD_SHARED_LIBS "Build shared libraries by default" ON)
 {%- endif %}
@@ -22,6 +23,7 @@ include(cmake/CompilerWarnings.cmake)
 include(cmake/Hardening.cmake)
 include(cmake/Sanitizers.cmake)
 include(cmake/Coverage.cmake)
+include(cmake/Performance.cmake)
 {% if include_starter_code %}
 {%- if project_type == 'executable' %}
 add_library({{ project_name }}_core STATIC src/core.cpp)
@@ -39,6 +41,7 @@ target_link_libraries(
         project_hardening
         project_sanitizers
         project_coverage
+        project_performance
 )
 
 add_executable({{ project_name }} src/main.cpp)
@@ -51,6 +54,7 @@ target_link_libraries(
         project_hardening
         project_sanitizers
         project_coverage
+        project_performance
 )
 {%- elif project_type == 'library' %}
 include(CMakePackageConfigHelpers)
@@ -91,6 +95,7 @@ target_link_libraries(
         project_hardening
         project_sanitizers
         project_coverage
+        project_performance
 )
 
 install(
@@ -194,4 +199,11 @@ if(
     AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/CMakeLists.txt"
 )
     add_subdirectory(fuzz)
+endif()
+
+if(
+    PROJECT_BUILD_BENCHMARKS
+    AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/CMakeLists.txt"
+)
+    add_subdirectory(benchmarks)
 endif()

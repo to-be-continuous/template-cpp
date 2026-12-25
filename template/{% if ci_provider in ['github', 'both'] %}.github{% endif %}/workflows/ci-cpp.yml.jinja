@@ -46,3 +46,11 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/deep-cpp.yml
+
+  perf:
+    name: Benchmarks, Latency, Profiling, Compile Time, and Binary Size
+    needs:
+      - unit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/perf-cpp.yml

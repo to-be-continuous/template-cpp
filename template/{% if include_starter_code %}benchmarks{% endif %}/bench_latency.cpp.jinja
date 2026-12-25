@@ -1,0 +1,275 @@
+#include <{{ cpp_namespace }}/core.hpp>
+
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <hdr/hdr_histogram.h>
+
+using {{ cpp_namespace }}::normalize_label;
+using {{ cpp_namespace }}::parse_positive_int;
+
+namespace {
+
+constexpr std::size_t kDefaultIterations = 5000U;
+constexpr std::size_t kWarmupIterations = 200U;
+constexpr std::int64_t kDefaultExpectedIntervalNs = 10'000;
+constexpr std::int64_t kLowestValueNs = 1;
+constexpr std::int64_t kHighestValueNs = 10'000'000'000LL;
+constexpr int kSignificantFigures = 3;
+
+using HistogramPtr = std::unique_ptr<hdr_histogram, decltype(&hdr_close)>;
+
+struct LatencyOptions {
+  std::size_t iterations = kDefaultIterations;
+  std::int64_t expected_interval_ns = kDefaultExpectedIntervalNs;
+  bool show_help = false;
+  std::string json_path;
+};
+
+struct LatencyMetrics {
+  std::size_t iterations = 0U;
+  std::int64_t expected_interval_ns = 0;
+  std::int64_t p50_ns = 0;
+  std::int64_t p90_ns = 0;
+  std::int64_t p95_ns = 0;
+  std::int64_t p99_ns = 0;
+  std::int64_t p999_ns = 0;
+  std::int64_t max_ns = 0;
+  double mean_ns = 0.0;
+  double stddev_ns = 0.0;
+};
+
+void print_usage(std::ostream& out) {
+  out << "Usage: bench_latency [--iterations N] [--expected-interval-ns N] "
+         "[--json PATH] [--help]\n";
+}
+
+bool consume_next_arg(const std::vector<std::string_view>& args, std::size_t& index,
+                      std::string_view flag, std::string_view& value) {
+  if (index + 1U >= args.size()) {
+    std::cerr << "Error: missing value for " << flag << '\n';
+    return false;
+  }
+  ++index;
+  value = args.at(index);
+  return true;
+}
+
+bool parse_iterations_value(std::string_view text, std::size_t& iterations) {
+  const auto parsed = parse_positive_int(text);
+  if (!parsed.has_value()) {
+    std::cerr << "Error: invalid positive integer for --iterations: " << text << '\n';
+    return false;
+  }
+  const std::uint64_t value = parsed.value_or(0U);
+  if (value > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+    std::cerr << "Error: value out of range for --iterations: " << text << '\n';
+    return false;
+  }
+  iterations = static_cast<std::size_t>(value);
+  return true;
+}
+
+bool parse_interval_value(std::string_view text, std::int64_t& interval_ns) {
+  const auto parsed = parse_positive_int(text);
+  if (!parsed.has_value()) {
+    std::cerr << "Error: invalid positive integer for --expected-interval-ns: " << text << '\n';
+    return false;
+  }
+  const std::uint64_t value = parsed.value_or(0U);
+  if (value > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+    std::cerr << "Error: value out of range for --expected-interval-ns: " << text << '\n';
+    return false;
+  }
+  interval_ns = static_cast<std::int64_t>(value);
+  return true;
+}
+
+bool parse_value_option(std::string_view flag, const std::vector<std::string_view>& args,
+                        std::size_t& index, LatencyOptions& options) {
+  std::string_view value;
+  if (!consume_next_arg(args, index, flag, value)) {
+    return false;
+  }
+  if (flag == "--json") {
+    options.json_path = std::string(value);
+    return true;
+  }
+  if (flag == "--iterations") {
+    return parse_iterations_value(value, options.iterations);
+  }
+  if (flag == "--expected-interval-ns") {
+    return parse_interval_value(value, options.expected_interval_ns);
+  }
+  return false;
+}
+
+bool parse_args(const std::vector<std::string_view>& args, LatencyOptions& options) {
+  for (std::size_t index = 1U; index < args.size(); ++index) {
+    const std::string_view arg = args.at(index);
+    if (arg == "--help") {
+      options.show_help = true;
+      return true;
+    }
+    if (arg == "--json" || arg == "--iterations" || arg == "--expected-interval-ns") {
+      if (!parse_value_option(arg, args, index, options)) {
+        return false;
+      }
+      continue;
+    }
+    std::cerr << "Error: unknown argument: " << arg << '\n';
+    return false;
+  }
+  return true;
+}
+
+HistogramPtr make_histogram() {
+  hdr_histogram* raw_hist = nullptr;
+  const int status = hdr_init(kLowestValueNs, kHighestValueNs, kSignificantFigures, &raw_hist);
+  if (status != 0 || raw_hist == nullptr) {
+    throw std::runtime_error("failed to initialize HdrHistogram");
+  }
+  return {raw_hist, &hdr_close};
+}
+
+double finite_or_zero(double value) noexcept {
+  return std::isfinite(value) ? value : 0.0;
+}
+
+std::uint64_t run_core_workload(std::size_t iteration) {
+  constexpr std::array<std::string_view, 4U> kDigitInputs{
+      "12345",
+      "987654321",
+      "42",
+      "1234567890123",
+  };
+  constexpr std::array<std::string_view, 4U> kLabelInputs{
+      "  Hello\t World \n ",
+      "Latency   Sample  One",
+      "\tAlpha_Beta\r\nGamma ",
+      "  Strict  CPP  Benchmark  ",
+  };
+  const std::size_t slot = iteration % kDigitInputs.size();
+  const auto parsed = parse_positive_int(kDigitInputs.at(slot));
+  const auto normalized = normalize_label(kLabelInputs.at(slot));
+  return parsed.value_or(0U) + static_cast<std::uint64_t>(normalized.size());
+}
+
+LatencyMetrics collect_metrics(const LatencyOptions& options) {
+  const HistogramPtr hist = make_histogram();
+  volatile std::uint64_t sink = 0U;
+
+  for (std::size_t index = 0U; index < kWarmupIterations; ++index) {
+    sink = sink + run_core_workload(index);
+  }
+
+  for (std::size_t index = 0U; index < options.iterations; ++index) {
+    const auto start = std::chrono::steady_clock::now();
+    const std::uint64_t checksum = run_core_workload(index);
+    const auto end = std::chrono::steady_clock::now();
+    sink = sink + checksum;
+
+    const auto elapsed_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+    const std::int64_t sample_ns =
+        elapsed_ns > 0 ? static_cast<std::int64_t>(elapsed_ns) : kLowestValueNs;
+    if (!hdr_record_corrected_value(hist.get(), sample_ns, options.expected_interval_ns)) {
+      throw std::runtime_error("failed to record latency sample in HdrHistogram");
+    }
+  }
+
+  const hdr_histogram* raw = hist.get();
+  LatencyMetrics metrics{};
+  metrics.iterations = options.iterations;
+  metrics.expected_interval_ns = options.expected_interval_ns;
+  metrics.p50_ns = hdr_value_at_percentile(raw, 50.0);
+  metrics.p90_ns = hdr_value_at_percentile(raw, 90.0);
+  metrics.p95_ns = hdr_value_at_percentile(raw, 95.0);
+  metrics.p99_ns = hdr_value_at_percentile(raw, 99.0);
+  metrics.p999_ns = hdr_value_at_percentile(raw, 99.9);
+  metrics.max_ns = hdr_max(raw);
+  metrics.mean_ns = finite_or_zero(hdr_mean(raw));
+  metrics.stddev_ns = finite_or_zero(hdr_stddev(raw));
+  return metrics;
+}
+
+void write_json(std::ostream& out, const LatencyMetrics& metrics) {
+  out << std::fixed << std::setprecision(2) << R"({"benchmark": "core_latency", "iterations": )"
+      << metrics.iterations << R"(, "expected_interval_ns": )" << metrics.expected_interval_ns
+      << R"(, "p50_ns": )" << metrics.p50_ns << R"(, "p90_ns": )" << metrics.p90_ns
+      << R"(, "p95_ns": )" << metrics.p95_ns << R"(, "p99_ns": )" << metrics.p99_ns
+      << R"(, "p999_ns": )" << metrics.p999_ns << R"(, "max_ns": )" << metrics.max_ns
+      << R"(, "mean_ns": )" << metrics.mean_ns << R"(, "stddev_ns": )" << metrics.stddev_ns
+      << "}\n";
+}
+
+bool write_json_file(const std::string& path, const LatencyMetrics& metrics) {
+  std::ofstream out(path);
+  if (!out.is_open()) {
+    std::cerr << "Error: cannot open report file: " << path << '\n';
+    return false;
+  }
+  write_json(out, metrics);
+  out.flush();
+  if (!out.good()) {
+    std::cerr << "Error: failed to write report file: " << path << '\n';
+    return false;
+  }
+  return true;
+}
+
+void print_summary(const LatencyMetrics& metrics) {
+  std::cout << std::fixed << std::setprecision(2)
+            << "core_latency: iterations=" << metrics.iterations
+            << " expected_interval_ns=" << metrics.expected_interval_ns
+            << " p50_ns=" << metrics.p50_ns << " p90_ns=" << metrics.p90_ns
+            << " p95_ns=" << metrics.p95_ns << " p99_ns=" << metrics.p99_ns
+            << " p999_ns=" << metrics.p999_ns << " max_ns=" << metrics.max_ns
+            << " mean_ns=" << metrics.mean_ns << " stddev_ns=" << metrics.stddev_ns << '\n';
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  try {
+    const std::size_t arg_count = argc > 0 ? static_cast<std::size_t>(argc) : 0U;
+    const std::span<char*> raw_args(argv, arg_count);
+    std::vector<std::string_view> args;
+    args.reserve(raw_args.size());
+    for (const char* item : raw_args) {
+      args.emplace_back(item != nullptr ? item : "");
+    }
+    LatencyOptions options;
+    if (!parse_args(args, options)) {
+      print_usage(std::cerr);
+      return 1;
+    }
+    if (options.show_help) {
+      print_usage(std::cout);
+      return 0;
+    }
+    const LatencyMetrics metrics = collect_metrics(options);
+    if (!options.json_path.empty()) {
+      return write_json_file(options.json_path, metrics) ? 0 : 1;
+    }
+    print_summary(metrics);
+    return 0;
+  } catch (const std::exception& err) {
+    std::cerr << "Error: " << err.what() << '\n';
+    return 1;
+  }
+}

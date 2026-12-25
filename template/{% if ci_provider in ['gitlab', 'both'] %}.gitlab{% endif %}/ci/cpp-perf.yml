@@ -1,0 +1,12 @@
+perf:cpp:
+  extends: .cpp-nix-base
+  stage: perf
+  needs:
+    - unit:cpp
+  script:
+    - nix develop --command ./scripts/verify-cpp.sh --perf
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - perf/

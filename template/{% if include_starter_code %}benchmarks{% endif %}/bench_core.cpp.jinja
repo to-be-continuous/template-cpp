@@ -1,0 +1,88 @@
+#include <{{ cpp_namespace }}/core.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+#include <benchmark/benchmark.h>
+
+using {{ cpp_namespace }}::clamp_score;
+using {{ cpp_namespace }}::normalize_label;
+using {{ cpp_namespace }}::parse_positive_int;
+using {{ cpp_namespace }}::Score;
+using {{ cpp_namespace }}::ScoreBounds;
+
+namespace {
+
+std::string make_digit_string(std::size_t length) {
+  constexpr std::string_view kDigits = "123456789";
+  std::string digits;
+  digits.reserve(length);
+  for (std::size_t index = 0U; index < length; ++index) {
+    digits.push_back(kDigits.at(index % kDigits.size()));
+  }
+  return digits;
+}
+
+std::string make_label_string(std::size_t length) {
+  constexpr std::string_view kPattern = "  Hello\tWorld \nAlpha_Beta  ";
+  std::string label;
+  label.reserve(length);
+  for (std::size_t index = 0U; index < length; ++index) {
+    label.push_back(kPattern.at(index % kPattern.size()));
+  }
+  return label;
+}
+
+void BM_ClampScore(benchmark::State& state) {
+  constexpr ScoreBounds kBounds{.lower = 10, .upper = 100};
+  Score value = 42;
+  for (auto _ : state) {
+    benchmark::DoNotOptimize(_);
+    benchmark::DoNotOptimize(value);
+    auto result = clamp_score(value, kBounds);
+    benchmark::DoNotOptimize(result);
+  }
+  state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations()));
+}
+
+void BM_ParsePositiveInt(benchmark::State& state) {
+  const auto length = static_cast<std::size_t>(state.range(0));
+  std::string input = make_digit_string(length);
+  for (auto _ : state) {
+    benchmark::DoNotOptimize(_);
+    benchmark::DoNotOptimize(input);
+    auto parsed = parse_positive_int(input);
+    benchmark::DoNotOptimize(parsed);
+  }
+  state.SetComplexityN(state.range(0));
+  state.counters["BytesPerSec"] = benchmark::Counter(static_cast<double>(input.size()),
+                                                     benchmark::Counter::kIsIterationInvariantRate,
+                                                     benchmark::Counter::OneK::kIs1024);
+}
+
+void BM_NormalizeLabel(benchmark::State& state) {
+  const auto length = static_cast<std::size_t>(state.range(0));
+  std::string input = make_label_string(length);
+  for (auto _ : state) {
+    benchmark::DoNotOptimize(_);
+    benchmark::DoNotOptimize(input);
+    std::string out = normalize_label(input);
+    char* data = out.data();
+    benchmark::DoNotOptimize(data);
+    benchmark::ClobberMemory();
+  }
+  state.SetComplexityN(state.range(0));
+  state.counters["BytesPerSec"] = benchmark::Counter(static_cast<double>(input.size()),
+                                                     benchmark::Counter::kIsIterationInvariantRate,
+                                                     benchmark::Counter::OneK::kIs1024);
+  state.counters["ItemsPerSec"] =
+      benchmark::Counter(1.0, benchmark::Counter::kIsIterationInvariantRate);
+}
+
+} // namespace
+
+BENCHMARK(BM_ClampScore);
+BENCHMARK(BM_ParsePositiveInt)->RangeMultiplier(2)->Range(1, 16)->Complexity(benchmark::oN);
+BENCHMARK(BM_NormalizeLabel)->RangeMultiplier(2)->Range(16, 4096)->Complexity(benchmark::oN);

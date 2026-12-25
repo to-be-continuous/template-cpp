@@ -6,6 +6,7 @@ ignore: |
   abi/
   build/
   coverage/
+  perf/
   result/
   result-*/
 

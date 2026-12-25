@@ -8,6 +8,8 @@ PROJECT_NAME="{{ project_name }}"
 CPP_STANDARD="{{ cpp_standard }}"
 TEST_FRAMEWORK="{{ test_framework }}"
 FUZZ_TIME="${CPP_FUZZ_TIME:-5}"
+CPP_BENCH_MIN_TIME="${CPP_BENCH_MIN_TIME:-0.05s}"
+CPP_BENCH_REPS="${CPP_BENCH_REPS:-3}"
 
 run_quiet() {
   local label="$1"
@@ -33,6 +35,10 @@ has_cpp_tests() {
 
 has_cpp_fuzzers() {
   [[ -f fuzz/CMakeLists.txt ]]
+}
+
+has_cpp_benchmarks() {
+  [[ -f benchmarks/CMakeLists.txt ]]
 }
 
 run_shellcheck() {
@@ -132,6 +138,7 @@ run_gcovr() {
     --exclude 'build/' \
     --exclude 'tests/' \
     --exclude 'fuzz/' \
+    --exclude 'benchmarks/' \
     --exclude-throw-branches \
     --exclude-unreachable-branches \
     --fail-under-line 80 \
@@ -170,7 +177,7 @@ run_semgrep() {
   done
   if ((${#args[@]} > 0)); then
     SEMGREP_SEND_METRICS=off semgrep "${args[@]}" --metrics=off --error --quiet \
-      --exclude build --exclude .direnv --exclude coverage --exclude policy .
+      --exclude build --exclude .direnv --exclude coverage --exclude perf --exclude policy .
   fi
 }
 
@@ -187,6 +194,7 @@ run_syft_sbom() {
     --exclude './build/**' \
     --exclude './.direnv/**' \
     --exclude './coverage/**' \
+    --exclude './perf/**' \
     -o cyclonedx-json=sbom-cpp.cdx.json
 }
 
@@ -196,6 +204,7 @@ run_trivy_fs() {
     --skip-dirs .direnv \
     --skip-dirs .git \
     --skip-dirs coverage \
+    --skip-dirs perf \
     --scanners vuln,secret,misconfig \
     --severity HIGH,CRITICAL \
     --exit-code 1 \
@@ -380,6 +389,86 @@ run_abi_suite() {
   return "$failed"
 }
 
+run_perf_callgrind() {
+  valgrind --tool=callgrind --cache-sim=yes --branch-sim=yes \
+    --callgrind-out-file=perf/callgrind.out \
+    ./build/clang-benchmark/benchmarks/bench_core \
+    --benchmark_min_time=0.01s \
+    --benchmark_repetitions=1 \
+    --benchmark_filter=BM_ParsePositiveInt
+  ./scripts/perf/parse-callgrind.py \
+    --mode callgrind \
+    --input perf/callgrind.out \
+    --json-out perf/callgrind.json
+}
+
+run_perf_dhat() {
+  valgrind --tool=dhat --dhat-out-file=perf/dhat.out \
+    ./build/clang-benchmark/benchmarks/bench_core \
+    --benchmark_min_time=0.01s \
+    --benchmark_repetitions=1 \
+    --benchmark_filter=BM_NormalizeLabel
+  ./scripts/perf/parse-callgrind.py \
+    --mode dhat \
+    --input perf/dhat.out \
+    --json-out perf/dhat.json
+}
+
+run_perf_summary() {
+  ./scripts/perf/collect-metrics.py \
+    --perf-dir perf \
+    --json-out perf/summary.json \
+    --md-out perf/REPORT.md
+  shopt -s nullglob
+  local policies=(policy/*.rego)
+  if ((${#policies[@]} > 0)); then
+    conftest test --policy policy perf/summary.json
+  fi
+}
+
+run_perf() {
+  local failed=0
+  mkdir -p perf
+
+  if has_cpp_benchmarks; then
+    run_quiet "cmake-configure-clang-benchmark" cmake --preset clang-benchmark || failed=1
+    run_quiet "cmake-build-clang-benchmark" cmake --build --preset clang-benchmark || failed=1
+    run_quiet "bench-google" ./build/clang-benchmark/benchmarks/bench_core \
+      "--benchmark_min_time=${CPP_BENCH_MIN_TIME}" \
+      "--benchmark_repetitions=${CPP_BENCH_REPS}" \
+      --benchmark_format=json \
+      --benchmark_out=perf/bench_core.json || failed=1
+    run_quiet "bench-nanobench" ./build/clang-benchmark/benchmarks/bench_nanobench \
+      --epochs 5 --min-iters 100 --json perf/bench_nanobench.json || failed=1
+    run_quiet "bench-latency-hdr" ./build/clang-benchmark/benchmarks/bench_latency \
+      --iterations 2000 --json perf/latency.json || failed=1
+    run_quiet "perf-callgrind" run_perf_callgrind || failed=1
+    run_quiet "perf-dhat" run_perf_dhat || failed=1
+  fi
+
+  if has_cpp_sources; then
+    run_quiet "cmake-configure-clang-time-trace" cmake --preset clang-time-trace || failed=1
+    run_quiet "cmake-build-clang-time-trace" cmake --build --preset clang-time-trace || failed=1
+    run_quiet "perf-compile-time" ./scripts/perf/analyze-compile-time.py \
+      --build-dir build/clang-time-trace \
+      --json-out perf/compile-time.json || failed=1
+    run_quiet "perf-binary-bloaty-pahole" ./scripts/perf/analyze-binary.sh --out-dir perf || failed=1
+    run_quiet "perf-static-simd-mca" ./scripts/perf/analyze-static-loop.sh --out-dir perf || failed=1
+  fi
+
+  shopt -s nullglob
+  local perf_jsons=(perf/*.json)
+  if ((${#perf_jsons[@]} > 0)); then
+    run_quiet "perf-summary-report" run_perf_summary || failed=1
+  else
+    echo "PASS [cpp-perf] (no C++ benchmarks yet)"
+  fi
+
+  run_hooks perf || failed=1
+
+  return "$failed"
+}
+
 run_deep() {
   local failed=0
 
@@ -399,6 +488,7 @@ case "$MODE" in
 --unit) run_unit ;;
 --security) run_security ;;
 --deep) run_deep ;;
+--perf) run_perf ;;
 --sanitizers) run_sanitizers_suite ;;
 --fuzz) run_fuzz_suite ;;
 --abi) run_abi_suite ;;
@@ -407,9 +497,10 @@ case "$MODE" in
   run_unit
   run_security
   run_deep
+  run_perf
   ;;
 *)
-  echo "Usage: $0 [--lint|--unit|--security|--deep|--sanitizers|--fuzz|--abi|--all]" >&2
+  echo "Usage: $0 [--lint|--unit|--security|--deep|--perf|--sanitizers|--fuzz|--abi|--all]" >&2
   exit 2
   ;;
 esac{% endraw %}

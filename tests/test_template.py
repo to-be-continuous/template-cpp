@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -102,6 +103,7 @@ def assert_executable_gtest_both_layout(root: Path) -> None:
         ".github/workflows/ci-cpp.yml",
         ".github/workflows/deep-cpp.yml",
         ".github/workflows/lint-cpp.yml",
+        ".github/workflows/perf-cpp.yml",
         ".github/workflows/security-cpp.yml",
         ".github/workflows/unit-cpp.yml",
         ".github/zizmor.yml",
@@ -110,6 +112,7 @@ def assert_executable_gtest_both_layout(root: Path) -> None:
         ".gitlab/ci/cpp-base.yml",
         ".gitlab/ci/cpp-deep.yml",
         ".gitlab/ci/cpp-lint.yml",
+        ".gitlab/ci/cpp-perf.yml",
         ".gitlab/ci/cpp-security.yml",
         ".gitlab/ci/cpp-unit.yml",
         ".yamllint.yml",
@@ -117,11 +120,18 @@ def assert_executable_gtest_both_layout(root: Path) -> None:
         "CMakePresets.json",
         "LICENSE",
         "README.md",
+        "benchmarks/.clang-tidy",
+        "benchmarks/CMakeLists.txt",
+        "benchmarks/bench_core.cpp",
+        "benchmarks/bench_latency.cpp",
+        "benchmarks/bench_nanobench.cpp",
         "cmake/CompilerWarnings.cmake",
         "cmake/Coverage.cmake",
         "cmake/Hardening.cmake",
+        "cmake/Performance.cmake",
         "cmake/Sanitizers.cmake",
         "cmake/presets/cpp-base.json",
+        "docs/PERFORMANCE_WORKFLOW.md",
         "flake.nix",
         "fuzz/CMakeLists.txt",
         "fuzz/fuzz_core.cpp",
@@ -131,9 +141,21 @@ def assert_executable_gtest_both_layout(root: Path) -> None:
         "policy/cpp.rego",
         "policy/semgrep-cpp.yml",
         "scripts/check-nixf.sh",
+        "scripts/perf/analyze-binary.sh",
+        "scripts/perf/analyze-compile-time.py",
+        "scripts/perf/analyze-static-loop.sh",
+        "scripts/perf/collect-metrics.py",
+        "scripts/perf/compare-benchmarks.py",
+        "scripts/perf/detect-changepoints.py",
+        "scripts/perf/optimize-pgo-bolt.sh",
+        "scripts/perf/parse-callgrind.py",
+        "scripts/perf/profile-cpu.sh",
+        "scripts/perf/profile-memory.sh",
+        "scripts/perf/run-isolated-bench.sh",
         "scripts/verify-cpp.sh",
         "scripts/verify.d/deep/.gitkeep",
         "scripts/verify.d/lint/.gitkeep",
+        "scripts/verify.d/perf/.gitkeep",
         "scripts/verify.d/security/.gitkeep",
         "scripts/verify.d/unit/.gitkeep",
         "src/core.cpp",
@@ -154,6 +176,8 @@ def assert_executable_gtest_both_layout(root: Path) -> None:
     assert os.access(root / "scripts/check-nixf.sh", os.X_OK), (
         "check-nixf.sh not executable"
     )
+    for perf_script in sorted((root / "scripts/perf").iterdir()):
+        assert os.access(perf_script, os.X_OK), f"{perf_script.name} not executable"
     nix_cpp = (root / "nix/parts/10-cpp.nix").read_text(encoding="utf-8")
     assert "pkgs.gtest" in nix_cpp
     assert 'hardeningDisable = [ "fortify" ];' in nix_cpp
@@ -168,8 +192,14 @@ def assert_library_catch2_layout(root: Path) -> None:
         ".gitignore.d/10-cpp.ignore",
         "CMakeLists.txt",
         "CMakePresets.json",
+        "benchmarks/CMakeLists.txt",
+        "benchmarks/bench_core.cpp",
+        "benchmarks/bench_latency.cpp",
+        "benchmarks/bench_nanobench.cpp",
         "cmake/Config.cmake.in",
+        "cmake/Performance.cmake",
         "cmake/presets/cpp-base.json",
+        "docs/PERFORMANCE_WORKFLOW.md",
         "flake.nix",
         "fuzz/CMakeLists.txt",
         "fuzz/fuzz_core.cpp",
@@ -208,12 +238,19 @@ def assert_header_only_doctest_layout(root: Path) -> None:
         ".gitlab/ci/cpp-base.yml",
         ".gitlab/ci/cpp-deep.yml",
         ".gitlab/ci/cpp-lint.yml",
+        ".gitlab/ci/cpp-perf.yml",
         ".gitlab/ci/cpp-security.yml",
         ".gitlab/ci/cpp-unit.yml",
         "CMakeLists.txt",
         "CMakePresets.json",
+        "benchmarks/CMakeLists.txt",
+        "benchmarks/bench_core.cpp",
+        "benchmarks/bench_latency.cpp",
+        "benchmarks/bench_nanobench.cpp",
         "cmake/Config.cmake.in",
+        "cmake/Performance.cmake",
         "cmake/presets/cpp-base.json",
+        "docs/PERFORMANCE_WORKFLOW.md",
         "flake.nix",
         "fuzz/CMakeLists.txt",
         "fuzz/fuzz_core.cpp",
@@ -248,8 +285,10 @@ def assert_no_starter_layout(root: Path) -> None:
         "cmake/CompilerWarnings.cmake",
         "cmake/Coverage.cmake",
         "cmake/Hardening.cmake",
+        "cmake/Performance.cmake",
         "cmake/Sanitizers.cmake",
         "cmake/presets/cpp-base.json",
+        "docs/PERFORMANCE_WORKFLOW.md",
         "flake.nix",
         "nix/parts/00-harness.nix",
         "nix/parts/10-cpp.nix",
@@ -259,7 +298,7 @@ def assert_no_starter_layout(root: Path) -> None:
     ]
     for rel in required:
         assert (root / rel).is_file(), f"Missing no-starter file: {rel}"
-    for absent in ("include", "src", "tests", "fuzz"):
+    for absent in ("include", "src", "tests", "fuzz", "benchmarks"):
         assert not (root / absent).exists(), (
             f"{absent}/ must not exist when include_starter_code=false"
         )
@@ -337,6 +376,22 @@ def apply_simulated_qt_child(root: Path) -> None:
     (root / ".gitignore.d/20-qt.ignore").write_text(
         "# Managed by simulated template-qt-cpp\nmoc_*.cpp\nui_*.h\n",
         encoding="utf-8",
+    )
+
+    perf_hook_path = root / "scripts/verify.d/perf/50-qt-perf.sh"
+    perf_hook_path.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        "\n"
+        'if [[ ${QT_QPA_PLATFORM:-} != "offscreen" ]]; then\n'
+        '  echo "Missing QT_QPA_PLATFORM from nix/parts/20-qt.nix"\n'
+        "  exit 1\n"
+        "fi\n"
+        'echo "qt-perf-hook-ok"\n',
+        encoding="utf-8",
+    )
+    perf_hook_path.chmod(
+        perf_hook_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
     )
 
 
@@ -513,6 +568,65 @@ def main() -> int:
             assert "PASS [valgrind]" in deep_proc.stdout, deep_proc.stdout
             assert "PASS [libfuzzer]" in deep_proc.stdout, deep_proc.stdout
 
+            perf_proc = run(
+                ["nix", "develop", "--command", "./scripts/verify-cpp.sh", "--perf"],
+                cwd=layered_dir,
+            )
+            for label in (
+                "bench-google",
+                "bench-nanobench",
+                "bench-latency-hdr",
+                "perf-callgrind",
+                "perf-dhat",
+                "perf-compile-time",
+                "perf-binary-bloaty-pahole",
+                "perf-static-simd-mca",
+                "perf-summary-report",
+                "hook:perf:50-qt-perf",
+            ):
+                assert f"PASS [{label}]" in perf_proc.stdout, perf_proc.stdout
+
+            summary_data = json.loads(
+                (layered_dir / "perf/summary.json").read_text(encoding="utf-8")
+            )
+            assert summary_data["schema_version"] == 1
+            assert summary_data["timestamp_utc"]
+
+            # Smoke test statistical comparison and change-point detection on real output
+            run(
+                [
+                    "nix",
+                    "develop",
+                    "--command",
+                    "./scripts/perf/compare-benchmarks.py",
+                    "--baseline",
+                    "perf/bench_core.json",
+                    "--candidate",
+                    "perf/bench_core.json",
+                    "--json-out",
+                    "perf/compare-self.json",
+                ],
+                cwd=layered_dir,
+            )
+            history_path = layered_dir / "perf/history.jsonl"
+            history_path.write_text(
+                "\n".join(json.dumps(summary_data) for _ in range(6)) + "\n",
+                encoding="utf-8",
+            )
+            run(
+                [
+                    "nix",
+                    "develop",
+                    "--command",
+                    "./scripts/perf/detect-changepoints.py",
+                    "--history",
+                    "perf/history.jsonl",
+                    "--json-out",
+                    "perf/changepoints.json",
+                ],
+                cwd=layered_dir,
+            )
+
             if (layered_dir / "scripts/verify.sh").is_file():
                 run(
                     ["nix", "develop", "--command", "./scripts/verify.sh"],
@@ -540,6 +654,10 @@ def main() -> int:
                 cwd=lib_dir,
             )
             assert "PASS [abi-libabigail]" in deep_lib.stdout, deep_lib.stdout
+            run(
+                ["nix", "develop", "--command", "./scripts/verify-cpp.sh", "--perf"],
+                cwd=lib_dir,
+            )
             print("PASS [gates-variant-2-library-catch2-20]")
 
             # Real Nix verification on Variant 3 (header-only + doctest + C++23)
@@ -561,6 +679,10 @@ def main() -> int:
                 ["nix", "develop", "--command", "./scripts/verify-cpp.sh", "--deep"],
                 cwd=hdr_dir,
             )
+            run(
+                ["nix", "develop", "--command", "./scripts/verify-cpp.sh", "--perf"],
+                cwd=hdr_dir,
+            )
             print("PASS [gates-variant-3-header-only-doctest-23]")
 
             # Real Nix verification on Variant 4 (include_starter_code=false)
@@ -571,6 +693,10 @@ def main() -> int:
             )
             run(
                 ["nix", "develop", "--command", "./scripts/verify-cpp.sh", "--security"],
+                cwd=empty_dir,
+            )
+            run(
+                ["nix", "develop", "--command", "./scripts/verify-cpp.sh", "--perf"],
                 cwd=empty_dir,
             )
             print("PASS [gates-variant-4-no-starter]")

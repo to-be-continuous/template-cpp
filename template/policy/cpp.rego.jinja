@@ -21,6 +21,9 @@ required_presets := {
 	"clang-asan-ubsan",
 	"clang-tsan",
 	"clang-fuzz",
+	"clang-benchmark",
+	"clang-profile",
+	"clang-time-trace",
 	"gcc-coverage",
 	"gcc-release-hardened",
 }
@@ -94,6 +97,20 @@ deny contains msg if {
 	msg := "clang-tsan preset must set PROJECT_ENABLE_TSAN=ON."
 }
 
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "clang-profile"
+	object.get(p.cacheVariables, "PROJECT_ENABLE_PROFILING", "") != "ON"
+	msg := "clang-profile preset must set PROJECT_ENABLE_PROFILING=ON."
+}
+
+deny contains msg if {
+	some p in input.configurePresets
+	p.name == "clang-time-trace"
+	object.get(p.cacheVariables, "PROJECT_ENABLE_TIME_TRACE", "") != "ON"
+	msg := "clang-time-trace preset must set PROJECT_ENABLE_TIME_TRACE=ON."
+}
+
 # 5. Enforce OpenSSF ELF mitigations on checksec JSON output.
 deny contains msg if {
 	input.checks
@@ -127,3 +144,25 @@ deny contains msg if {
 	msg := sprintf("Shared library '%s' must be built as PIC DSO (found '%s').", [input.name, input.checks.pie.value])
 }
 {% endif %}
+
+# 6. Validate perf/summary.json metadata when schema_version is present.
+has_schema_version if {
+	"schema_version" in object.keys(input)
+}
+
+valid_timestamp_utc if {
+	is_string(input.timestamp_utc)
+	input.timestamp_utc != ""
+}
+
+deny contains msg if {
+	has_schema_version
+	input.schema_version < 1
+	msg := sprintf("perf/summary.json schema_version must be >= 1 (found %v).", [input.schema_version])
+}
+
+deny contains msg if {
+	has_schema_version
+	not valid_timestamp_utc
+	msg := "perf/summary.json must set a non-empty timestamp_utc."
+}

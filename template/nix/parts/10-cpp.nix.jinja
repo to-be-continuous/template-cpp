@@ -47,9 +47,23 @@
           pkgs.checksec
           pkgs.libabigail
           pkgs.syft
+          pkgs.bloaty
+          pkgs.hyperfine
+          pkgs.inferno
+          pkgs.llvmPackages_21.llvm
+          pkgs.numactl
+          pkgs.pahole
+          pkgs.perf
+          pkgs.python3
         ];
 
-        buildInputs = [ {% if test_framework == 'gtest' %}pkgs.gtest{% elif test_framework == 'catch2' %}pkgs.catch2_3{% else %}pkgs.doctest{% endif %} ];
+        buildInputs = [
+          {% if test_framework == 'gtest' %}pkgs.gtest{% elif test_framework == 'catch2' %}pkgs.catch2_3{% else %}pkgs.doctest{% endif %}
+          pkgs.gbenchmark
+          pkgs.hdrhistogram_c
+          pkgs.nanobench
+          pkgs.zlib
+        ];
 
         env = {
           GCOV = "${pkgs.gcc15.cc}/bin/gcov";
