@@ -1,68 +1,80 @@
 {
-  perSystem = { lib, pkgs, ... }: {
-    treefmt = {
-      programs.clang-format.enable = true;
+  perSystem =
+    { lib, pkgs, ... }:
+    let
+      # Work around nixpkgs-unstable python3.14-nox check failure in gcovr nativeCheckInputs.
+      gcovrPkg =
+        if pkgs.gcovr ? overridePythonAttrs then
+          pkgs.gcovr.overridePythonAttrs (_: {
+            doCheck = false;
+          })
+        else
+          pkgs.gcovr;
+    in
+    {
+      treefmt = {
+        programs.clang-format.enable = true;
 
-      settings.formatter.gersemi = {
-        command = "${pkgs.gersemi}/bin/gersemi";
-        options = [ "--in-place" ];
-        includes = [
-          "CMakeLists.txt"
-          "**/CMakeLists.txt"
-          "*.cmake"
-          "**/*.cmake"
+        settings.formatter.gersemi = {
+          command = "${pkgs.gersemi}/bin/gersemi";
+          options = [ "--in-place" ];
+          includes = [
+            "CMakeLists.txt"
+            "**/CMakeLists.txt"
+            "*.cmake"
+            "**/*.cmake"
+          ];
+        };
+      };
+
+      harness = {
+        mkShell = lib.mkDefault pkgs.mkShellNoCC;
+        hardeningDisable = [ "fortify" ];
+
+        packages = [
+          pkgs.cmake
+          pkgs.ninja
+          pkgs.pkgconf
+          pkgs.ccache
+          pkgs.clang-tools
+          pkgs.gcc15
+          pkgs.llvmPackages_21.clang
+          pkgs.gersemi
+          pkgs.cppcheck
+          gcovrPkg
+          pkgs.python3Packages.lizard
+          pkgs.valgrind
+          pkgs.checksec
+          pkgs.libabigail
+          pkgs.syft
         ];
-      };
-    };
 
-    harness = {
-      mkShell = lib.mkDefault pkgs.mkShellNoCC;
-      hardeningDisable = [ "fortify" ];
+        buildInputs = [ {% if test_framework == 'gtest' %}pkgs.gtest{% elif test_framework == 'catch2' %}pkgs.catch2_3{% else %}pkgs.doctest{% endif %} ];
 
-      packages = [
-        pkgs.cmake
-        pkgs.ninja
-        pkgs.pkgconf
-        pkgs.ccache
-        pkgs.clang-tools
-        pkgs.gcc15
-        pkgs.llvmPackages_21.clang
-        pkgs.gersemi
-        pkgs.cppcheck
-        pkgs.gcovr
-        pkgs.python3Packages.lizard
-        pkgs.valgrind
-        pkgs.checksec
-        pkgs.libabigail
-        pkgs.syft
-      ];
+        env = {
+          GCOV = "${pkgs.gcc15.cc}/bin/gcov";
+        };
 
-      buildInputs = [ {% if test_framework == 'gtest' %}pkgs.gtest{% elif test_framework == 'catch2' %}pkgs.catch2_3{% else %}pkgs.doctest{% endif %} ];
-
-      env = {
-        GCOV = "${pkgs.gcc15.cc}/bin/gcov";
-      };
-
-      shellHook = ''
-        if [ -n "''${CMAKE_PREFIX_PATH:-}" ]; then
-          _nix_cmake_prefix=""
-          IFS=':' read -r -a _cmake_entries <<< "$CMAKE_PREFIX_PATH"
-          for _entry in "''${_cmake_entries[@]}"; do
-            case "$_entry" in
-              /nix/store/*)
-                _nix_cmake_prefix="''${_nix_cmake_prefix:+''${_nix_cmake_prefix}:}$_entry"
-                ;;
-            esac
-          done
-          if [ -n "$_nix_cmake_prefix" ]; then
-            export CMAKE_PREFIX_PATH="$_nix_cmake_prefix"
-          else
-            unset CMAKE_PREFIX_PATH
+        shellHook = ''
+          if [ -n "''${CMAKE_PREFIX_PATH:-}" ]; then
+            _nix_cmake_prefix=""
+            IFS=':' read -r -a _cmake_entries <<< "$CMAKE_PREFIX_PATH"
+            for _entry in "''${_cmake_entries[@]}"; do
+              case "$_entry" in
+                /nix/store/*)
+                  _nix_cmake_prefix="''${_nix_cmake_prefix:+''${_nix_cmake_prefix}:}$_entry"
+                  ;;
+              esac
+            done
+            if [ -n "$_nix_cmake_prefix" ]; then
+              export CMAKE_PREFIX_PATH="$_nix_cmake_prefix"
+            else
+              unset CMAKE_PREFIX_PATH
+            fi
+            unset _nix_cmake_prefix _cmake_entries _entry
           fi
-          unset _nix_cmake_prefix _cmake_entries _entry
-        fi
-        unset LIBRARY_PATH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
-      '';
+          unset LIBRARY_PATH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
+        '';
+      };
     };
-  };
 }
