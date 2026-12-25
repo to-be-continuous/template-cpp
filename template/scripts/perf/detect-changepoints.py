@@ -119,7 +119,6 @@ def max_energy_split(
     return -1, 0.0
 
   n1 = min_size
-  n2 = length - min_size
 
   sum_xx = 0.0
   for i in range(n1):

@@ -93,10 +93,8 @@ def parse_callgrind(path: Path) -> dict[str, Any]:
         for idx, token in enumerate(payload):
           if idx >= len(event_names):
             break
-          try:
+          if token.isdigit():
             summary_events[event_names[idx]] = int(token)
-          except ValueError:
-            pass
         continue
       if line.startswith("fn="):
         current_fn = resolve_function_name(line[3:], fn_map)
