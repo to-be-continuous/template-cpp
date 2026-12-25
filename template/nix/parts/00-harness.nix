@@ -80,6 +80,7 @@
           "coverage/**"
           "flake.lock"
           "lefthook.yml"
+          "perf/**"
           "scripts/new-worktree.sh"
           "scripts/verify.sh"
           "*.sarif"

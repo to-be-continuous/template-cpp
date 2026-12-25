@@ -47,6 +47,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "OFF",
         "PROJECT_BUILD_FUZZERS": "OFF"
       }
     },
@@ -60,6 +61,7 @@
         "PROJECT_ENABLE_ASAN": "ON",
         "PROJECT_ENABLE_UBSAN": "ON",
         "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "OFF",
         "PROJECT_BUILD_FUZZERS": "OFF"
       }
     },
@@ -72,6 +74,7 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "PROJECT_ENABLE_TSAN": "ON",
         "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "OFF",
         "PROJECT_BUILD_FUZZERS": "OFF"
       }
     },
@@ -87,6 +90,7 @@
         "PROJECT_ENABLE_UBSAN": "ON",
         "PROJECT_ENABLE_FUZZER": "ON",
         "PROJECT_BUILD_TESTS": "OFF",
+        "PROJECT_BUILD_BENCHMARKS": "OFF",
         "PROJECT_BUILD_FUZZERS": "ON"
       }
     },
@@ -99,6 +103,7 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "PROJECT_ENABLE_COVERAGE": "ON",
         "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "OFF",
         "PROJECT_BUILD_FUZZERS": "OFF"
       }
     },
@@ -110,6 +115,90 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "PROJECT_ENABLE_HARDENING": "ON",
+        "PROJECT_BUILD_TESTS": "OFF",
+        "PROJECT_BUILD_BENCHMARKS": "OFF",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "clang-benchmark",
+      "displayName": "Clang Release Benchmarks (profiling symbols)",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-benchmark",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PROJECT_ENABLE_PROFILING": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "ON",
+        "PROJECT_BUILD_TESTS": "OFF",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "gcc-benchmark",
+      "displayName": "GCC Release Benchmarks (profiling symbols)",
+      "inherits": "cpp-gcc-base",
+      "binaryDir": "${sourceDir}/build/gcc-benchmark",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PROJECT_ENABLE_PROFILING": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "ON",
+        "PROJECT_BUILD_TESTS": "OFF",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "clang-profile",
+      "displayName": "Clang Profile (frame pointers + BOLT relocs)",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-profile",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "PROJECT_ENABLE_PROFILING": "ON",
+        "PROJECT_ENABLE_BOLT_RELOCS": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "ON",
+        "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "clang-time-trace",
+      "displayName": "Clang Compile Time Trace",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-time-trace",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "PROJECT_ENABLE_TIME_TRACE": "ON",
+        "PROJECT_BUILD_TESTS": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "OFF",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "clang-pgo-generate",
+      "displayName": "Clang Release PGO Generate (+ BOLT relocs)",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-pgo-generate",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PROJECT_ENABLE_PROFILING": "ON",
+        "PROJECT_PGO_MODE": "GENERATE",
+        "PROJECT_ENABLE_BOLT_RELOCS": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "ON",
+        "PROJECT_BUILD_TESTS": "OFF",
+        "PROJECT_BUILD_FUZZERS": "OFF"
+      }
+    },
+    {
+      "name": "clang-pgo-use",
+      "displayName": "Clang Release PGO Use (+ BOLT relocs)",
+      "inherits": "cpp-clang-base",
+      "binaryDir": "${sourceDir}/build/clang-pgo-use",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PROJECT_ENABLE_PROFILING": "ON",
+        "PROJECT_PGO_MODE": "USE",
+        "PROJECT_ENABLE_BOLT_RELOCS": "ON",
+        "PROJECT_BUILD_BENCHMARKS": "ON",
         "PROJECT_BUILD_TESTS": "OFF",
         "PROJECT_BUILD_FUZZERS": "OFF"
       }
@@ -139,6 +228,30 @@
     {
       "name": "gcc-release-hardened",
       "configurePreset": "gcc-release-hardened"
+    },
+    {
+      "name": "clang-benchmark",
+      "configurePreset": "clang-benchmark"
+    },
+    {
+      "name": "gcc-benchmark",
+      "configurePreset": "gcc-benchmark"
+    },
+    {
+      "name": "clang-profile",
+      "configurePreset": "clang-profile"
+    },
+    {
+      "name": "clang-time-trace",
+      "configurePreset": "clang-time-trace"
+    },
+    {
+      "name": "clang-pgo-generate",
+      "configurePreset": "clang-pgo-generate"
+    },
+    {
+      "name": "clang-pgo-use",
+      "configurePreset": "clang-pgo-use"
     }
   ],
   "testPresets": [

@@ -14,9 +14,9 @@ Strict, reproducible, and inheritable Copier template for modern **C++23 / C++20
 
 - **Auto-discovered `flake-parts` modules (`nix/parts/*.nix`)**: `00-harness.nix` defines composable `perSystem.harness.{mkShell,packages,nativeBuildInputs,buildInputs,env,shellHook,hardeningDisable}` options; `10-cpp.nix` provides the C++ toolchain with `hardeningDisable = [ "fortify" ]`; child layers add `20-*.nix` without editing `flake.nix`.
 - **Composable CMake presets (`cmake/presets/cpp-base.json`)**: root `CMakePresets.json` includes `cmake/presets/cpp-base.json` so child templates inherit `clang-*` and `gcc-*` presets cleanly with `"inherits"`.
-- **Composable CMake `INTERFACE` modules**: `cmake/CompilerWarnings.cmake`, `cmake/Hardening.cmake`, `cmake/Sanitizers.cmake`, and `cmake/Coverage.cmake`.
+- **Composable CMake `INTERFACE` modules**: `cmake/CompilerWarnings.cmake`, `cmake/Hardening.cmake`, `cmake/Sanitizers.cmake`, `cmake/Coverage.cmake`, and `cmake/Performance.cmake`.
 - **Idempotent ignore fragments (`.gitignore.d/*.ignore`)**: synced into `.git/info/exclude` inside the `00-harness.nix` shell hook so layers never conflict on `.gitignore`.
-- **Additive verification hooks (`scripts/verify.d/{lint,unit,security,deep}/*.sh`)** and **additive policies (`policy/*.rego`, `policy/semgrep-*.yml`)**.
+- **Additive verification hooks (`scripts/verify.d/{lint,unit,security,deep,perf}/*.sh`)** and **additive policies (`policy/*.rego`, `policy/semgrep-*.yml`)**.
 - **`include_starter_code: false`**: lets child templates provide their own application skeleton cleanly.
 
 ## Quality Gates (`./scripts/verify-cpp.sh`)
@@ -27,7 +27,8 @@ All gates enforce silent-on-success (`PASS`/`FAIL`) output and `NIX_ABORT_ON_WAR
 2. **`--unit`**: `clang-debug` build and `ctest` (hardened STL enabled), `gcc-coverage` build and `ctest`, `gcovr` coverage gate (line >= 80%, branch >= 70%), plus `scripts/verify.d/unit/*.sh`.
 3. **`--security`**: `gcc-release-hardened` OpenSSF build, `checksec` + `conftest` validation (`executable` / `library`), `semgrep` over all `policy/semgrep-*.yml`, `conftest` over all `policy/*.rego`, `syft` CycloneDX SBOM, `trivy fs` scan (SARIF), plus `scripts/verify.d/security/*.sh`.
 4. **`--deep`** (aliases `--sanitizers`, `--fuzz`, `--abi`): `clang-asan-ubsan`, `clang-tsan`, `valgrind`, `libFuzzer`, `abidw` (`library`), plus `scripts/verify.d/deep/*.sh`.
-5. **`--all`**: runs `--lint`, `--unit`, `--security`, and `--deep` in order.
+5. **`--perf`**: `clang-benchmark` (`bench_core` Google Benchmark, `bench_nanobench`, `bench_latency` HdrHistogram), deterministic Valgrind `callgrind` and `dhat` parsing, `clang-time-trace` compile-time analysis, `bloaty` + `pahole` binary/padding inspection, Clang vectorization + `llvm-mca` static loop analysis, `perf/summary.json` + OPA validation, `perf/REPORT.md`, plus `scripts/verify.d/perf/*.sh` (local profiling helpers under `scripts/perf/`).
+6. **`--all`**: runs `--lint`, `--unit`, `--security`, `--deep`, and `--perf` in order.
 
 ## Usage with `template-base`
 

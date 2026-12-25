@@ -18,8 +18,8 @@
 ### Guaranteed Inheritance Mechanisms
 1. **Modular Nix `flake-parts` (`nix/parts/`)**: `flake.nix` loads `nix/parts/*.nix` automatically (`00-harness.nix`, `10-cpp.nix`, then `20-<techno>.nix` from a child template). `00-harness.nix` exposes `perSystem.harness.{mkShell,packages,nativeBuildInputs,buildInputs,env,shellHook,hardeningDisable}`.
 2. **Decoupled `CMakePresets.json`**: `template-cpp` manages `cmake/presets/cpp-base.json` (hidden and public presets `clang-*`, `gcc-*`). `CMakePresets.json` loads it with `"include"`. A child template can then inherit presets with `"inherits"` without `copier update` conflicts.
-3. **Composable CMake `INTERFACE` targets**: `cmake/CompilerWarnings.cmake`, `cmake/Hardening.cmake` (OpenSSF and hardened STL `_GLIBCXX_ASSERTIONS` / `_LIBCPP_HARDENING_MODE_EXTENSIVE`), `cmake/Sanitizers.cmake`, `cmake/Coverage.cmake`.
-4. **Additive verification hooks (`scripts/verify.d/{lint,unit,security,deep}/*.sh`)** and **extensible policies (`policy/*.rego`, `policy/semgrep-*.yml`)**.
+3. **Composable CMake `INTERFACE` targets**: `cmake/CompilerWarnings.cmake`, `cmake/Hardening.cmake` (OpenSSF and hardened STL `_GLIBCXX_ASSERTIONS` / `_LIBCPP_HARDENING_MODE_EXTENSIVE`), `cmake/Sanitizers.cmake`, `cmake/Coverage.cmake`, `cmake/Performance.cmake`.
+4. **Additive verification hooks (`scripts/verify.d/{lint,unit,security,deep,perf}/*.sh`)** and **extensible policies (`policy/*.rego`, `policy/semgrep-*.yml`)**.
 5. **Collision-free agent rules and ignore rules**: `.agents/stack-cpp.md` and `.gitignore.d/10-cpp.ignore` (merged idempotently into `.git/info/exclude`).
 6. **`include_starter_code` option** (`bool`, default `true`): lets a child template add its own application skeleton without overwriting files in `include/` or `src/`.
 
@@ -130,7 +130,13 @@ All gates enforce the **silent-on-success** rule and `NIX_ABORT_ON_WARN=true`.
    - Run `libFuzzer` smoke fuzzing (`-max_total_time=10` on `fuzz_core`).
    - If `project_type == library`: generate an ABI baseline with `abidw` (`libabigail`).
    - Hooks: `scripts/verify.d/deep/*.sh`.
-5. **`--all`**: runs `--lint`, `--unit`, `--security`, and `--deep`.
+5. **`--perf`**:
+   - Presets `clang-benchmark` / `gcc-benchmark` / `clang-profile` / `clang-time-trace` / `clang-pgo-generate` / `clang-pgo-use`.
+   - Benchmarks: Google Benchmark (`bench_core`), `ankerl::nanobench` (`bench_nanobench`), `HdrHistogram` Coordinated-Omission latency (`bench_latency`).
+   - Deterministic Valgrind `callgrind` (`Ir`, cache/branch misses) and `dhat` heap summary parsing, Clang `-ftime-trace` + `.ninja_log` analysis, `bloaty` + `pahole` binary/padding analysis, Clang vectorization + `llvm-mca` static loop analysis, `perf/summary.json` (OPA validated) and `perf/REPORT.md`.
+   - Local scripts under `scripts/perf/` (`run-isolated-bench.sh`, `compare-benchmarks.py`, `detect-changepoints.py`, `profile-cpu.sh`, `profile-memory.sh`, `optimize-pgo-bolt.sh`, `collect-metrics.py`).
+   - Hooks: `scripts/verify.d/perf/*.sh`.
+6. **`--all`**: runs `--lint`, `--unit`, `--security`, `--deep`, and `--perf`.
 
 ## 5. Verified Nix Packages (`nixos-unstable`)
 

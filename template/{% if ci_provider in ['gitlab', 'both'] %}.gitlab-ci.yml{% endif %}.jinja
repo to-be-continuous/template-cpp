@@ -10,6 +10,7 @@ stages:
   - unit
   - security
   - deep
+  - perf
 
 include:
   - local: .gitlab/ci/cpp-base.yml
@@ -17,3 +18,4 @@ include:
   - local: .gitlab/ci/cpp-unit.yml
   - local: .gitlab/ci/cpp-security.yml
   - local: .gitlab/ci/cpp-deep.yml
+  - local: .gitlab/ci/cpp-perf.yml

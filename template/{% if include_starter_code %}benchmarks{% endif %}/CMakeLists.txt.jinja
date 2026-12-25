@@ -1,0 +1,51 @@
+find_package(benchmark REQUIRED)
+find_package(nanobench REQUIRED)
+find_package(hdr_histogram REQUIRED)
+
+add_executable(bench_core bench_core.cpp)
+
+target_link_libraries(
+    bench_core
+    PRIVATE
+{%- if project_type == 'executable' %}
+        {{ project_name }}::core
+{%- else %}
+        {{ project_name }}::{{ project_name }}
+{%- endif %}
+        benchmark::benchmark_main
+        project_warnings
+        project_hardening
+        project_performance
+)
+
+add_executable(bench_nanobench bench_nanobench.cpp)
+
+target_link_libraries(
+    bench_nanobench
+    PRIVATE
+{%- if project_type == 'executable' %}
+        {{ project_name }}::core
+{%- else %}
+        {{ project_name }}::{{ project_name }}
+{%- endif %}
+        nanobench::nanobench
+        project_warnings
+        project_hardening
+        project_performance
+)
+
+add_executable(bench_latency bench_latency.cpp)
+
+target_link_libraries(
+    bench_latency
+    PRIVATE
+{%- if project_type == 'executable' %}
+        {{ project_name }}::core
+{%- else %}
+        {{ project_name }}::{{ project_name }}
+{%- endif %}
+        hdr_histogram::hdr_histogram
+        project_warnings
+        project_hardening
+        project_performance
+)

@@ -16,3 +16,15 @@ oom-*
 timeout-*
 .ccache/
 .cache/
+perf/
+perf.data*
+callgrind.out*
+cachegrind.out*
+dhat.out*
+massif.out*
+*.profraw
+*.profdata
+*.fdata
+flamegraph*.svg
+heaptrack.*
+*.trace

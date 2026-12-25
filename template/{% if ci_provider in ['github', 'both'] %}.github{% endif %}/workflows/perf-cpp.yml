@@ -1,0 +1,40 @@
+name: C++ Performance Measurement
+
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  perf:
+    name: Benchmarks, Latency, Callgrind, DHAT, Compile Time, and Binary Size
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Nix and C++ toolchain
+        uses: ./.github/actions/setup-nix-cpp
+
+      - name: Run strict C++ performance gate
+        run: nix develop --command ./scripts/verify-cpp.sh --perf
+
+      - name: Publish Markdown summary
+        if: always()
+        run: |
+          if [ -f perf/REPORT.md ]; then
+            cat perf/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload performance artifacts
+        if: always() && hashFiles('perf/summary.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cpp-perf-metrics
+          path: perf/
+          retention-days: 30

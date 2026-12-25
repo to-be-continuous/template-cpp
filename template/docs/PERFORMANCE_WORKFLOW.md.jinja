@@ -1,0 +1,135 @@
+# Performance Workflow — {{ project_name }} (C++{{ cpp_standard }}, {{ project_type }})
+
+This guide defines the standard performance measurement, profiling, and regression workflow for `{{ project_name }}`.
+
+## Core Principles
+
+1. Measure before you optimize. Do not guess bottlenecks.
+2. Never benchmark or profile `-O0` builds.
+3. Protect benchmark inputs and outputs from dead-code elimination (`benchmark::DoNotOptimize` with a non-`const` lvalue plus `benchmark::ClobberMemory()`, or `ankerl::nanobench::doNotOptimizeAway`).
+4. Use `std::chrono::steady_clock` for elapsed time. Do not use `std::chrono::system_clock` or `std::chrono::high_resolution_clock`.
+5. Record tail latency with `hdr_record_corrected_value` to avoid Coordinated Omission.
+6. Validate microbenchmark improvements with end-to-end macrobenchmarks (`hyperfine`) and non-parametric statistics.
+7. Do not commit raw artifacts under `perf/`.
+
+## Performance Quality Gate
+
+Run the performance gate with:
+
+```bash
+nix develop --command ./scripts/verify-cpp.sh --perf
+```
+
+The gate performs these steps:
+
+- Builds the optimized benchmark preset (`clang-benchmark`) with frame pointers and build IDs enabled.
+- Runs the starter microbenchmarks and macrobenchmarks (`hyperfine` when applicable).
+- Checks binary size and compile-time artifacts.
+- Runs statistical comparison and regression checks when a baseline exists.
+- Executes custom child-template hooks under `scripts/verify.d/perf/*.sh`.
+- Writes JSON reports, summaries, and history entries under `perf/`.
+
+Do not disable `--perf` checks to silence regressions. Investigate the root cause or update the baseline only after review.
+
+## Starter Microbenchmarks
+
+The repository provides three starter benchmark files under `benchmarks/`:
+
+| File | Purpose | Key Protection / Metric |
+| --- | --- | --- |
+| `benchmarks/bench_core.cpp` | Google Benchmark microbenchmarks | `benchmark::DoNotOptimize` (non-`const` lvalue) + `benchmark::ClobberMemory()` |
+| `benchmarks/bench_nanobench.cpp` | `ankerl::nanobench` microbenchmarks | `ankerl::nanobench::doNotOptimizeAway` with cycle and instruction counters |
+| `benchmarks/bench_latency.cpp` | HdrHistogram tail-latency harness | `std::chrono::steady_clock` + `hdr_record_corrected_value` |
+
+## CMake Presets
+
+Keep `build/clang-*` and `build/gcc-*` directories separate. Use these presets for performance work:
+
+| Preset | Purpose |
+| --- | --- |
+| `clang-benchmark` | Optimized Clang build for benchmarks (`-fno-omit-frame-pointer`, `-Wl,--build-id`). |
+| `gcc-benchmark` | Optimized GCC build for cross-compiler benchmark checks. |
+| `clang-profile` | Optimized Clang build with frame pointers, debug symbols, and build IDs for profilers. |
+| `clang-time-trace` | Clang build that emits `-ftime-trace` JSON files for compile-time analysis. |
+| `clang-pgo-generate` | Instrumented Clang build that collects runtime profile data. |
+| `clang-pgo-use` | Optimized Clang build that consumes collected PGO profile data. |
+
+Configure and build a preset with:
+
+```bash
+cmake --preset clang-benchmark
+cmake --build --preset clang-benchmark
+```
+
+## Local Profiling Tools
+
+Use the helper scripts under `scripts/perf/` for repeatable local analysis:
+
+| Script | Action |
+| --- | --- |
+| `scripts/perf/run-isolated-bench.sh` | Runs benchmarks with reduced system noise (CPU affinity and controlled environment). |
+| `scripts/perf/profile-cpu.sh` | Collects CPU profiles and flamegraphs from optimized binaries. |
+| `scripts/perf/profile-memory.sh` | Measures heap allocations, peak memory, and allocation hotspots. |
+| `scripts/perf/analyze-compile-time.py` | Parses Clang `-ftime-trace` output and ranks expensive translation units and templates. |
+| `scripts/perf/analyze-binary.sh` | Reports section sizes, binary growth, and the largest symbols. |
+| `scripts/perf/analyze-static-loop.sh` | Inspects compiler-generated assembly loops for throughput bottlenecks. |
+| `scripts/perf/optimize-pgo-bolt.sh` | Automates Profile-Guided Optimization (PGO) and BOLT binary layout optimization. |
+
+Run a script with `--help` to inspect its flags and options.
+
+Example workflow:
+
+```bash
+./scripts/perf/run-isolated-bench.sh
+./scripts/perf/profile-cpu.sh
+./scripts/perf/analyze-binary.sh
+./scripts/perf/analyze-compile-time.py
+```
+
+## Continuous Regression Tracking
+
+Use non-parametric statistics so noisy outliers do not mask real regressions:
+
+- Compare two benchmark result sets with `scripts/perf/compare-benchmarks.py`. It applies the Mann-Whitney U test and Cliff's delta effect size.
+- Track longitudinal trends in `perf/history.jsonl` with `scripts/perf/detect-changepoints.py`.
+
+You can also connect `perf/` outputs to optional external services:
+
+- **CodSpeed** — Deterministic CI benchmarking.
+- **Bencher** — Continuous benchmark tracking and PR alerts.
+- **Apache Otava** — Change-point detection for time-series benchmark metrics.
+- **Nyrkiö** — Automated regression detection over historical benchmark runs.
+
+## On-Demand Heavy and GUI Tools
+
+Keep the default dev shell fast. Load heavy or GUI profilers only when you need them:
+
+```bash
+nix shell nixpkgs#heaptrack
+nix shell nixpkgs#tracy
+nix shell nixpkgs#samply
+nix shell nixpkgs#hotspot
+```
+
+- `heaptrack` — Detailed heap allocation profiler and temporary allocation inspector.
+- `tracy` — Real-time frame and zone profiler.
+- `samply` — Sampling CPU profiler with a browser-based Firefox Profiler UI.
+- `hotspot` — GUI viewer for Linux `perf` data and flamegraphs.
+
+## Production Continuous Profiling
+
+Production continuous profilers such as OpenTelemetry Profiles (`opentelemetry-ebpf-profiler`), Grafana Pyroscope, and Parca require symbol and unwind metadata in release binaries:
+
+- Keep `-fno-omit-frame-pointer` (or emit `.sframe` unwind sections where supported).
+- Keep `-Wl,--build-id` so profilers match binary samples to exact debug symbols.
+- Strip debug info only into separate split symbol files and archive them in `debuginfod` (or your profiler symbol store).
+- Never delete build IDs or unindexed symbols before you verify stack symbolization in staging.
+
+## Extending `--perf` in Child Templates
+
+Child templates can add domain-specific benchmarks, latency SLAs, or size budgets without modifying `scripts/verify-cpp.sh`:
+
+1. Add executable Bash scripts under `scripts/verify.d/perf/*.sh`.
+2. Start each script with `#!/usr/bin/env bash` and `set -euo pipefail`.
+3. Write generated reports under `perf/`.
+4. Return a non-zero exit code when a check fails.

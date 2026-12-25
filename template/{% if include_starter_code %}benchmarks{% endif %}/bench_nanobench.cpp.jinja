@@ -1,0 +1,212 @@
+#include <{{ cpp_namespace }}/core.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nanobench.h>
+
+using {{ cpp_namespace }}::clamp_score;
+using {{ cpp_namespace }}::normalize_label;
+using {{ cpp_namespace }}::parse_positive_int;
+using {{ cpp_namespace }}::Score;
+using {{ cpp_namespace }}::ScoreBounds;
+
+namespace {
+
+constexpr std::size_t kDefaultEpochs = 11U;
+constexpr std::uint64_t kDefaultMinIters = 1000U;
+
+struct BenchOptions {
+  std::size_t epochs = kDefaultEpochs;
+  std::uint64_t min_iters = kDefaultMinIters;
+  bool perf_counters = true;
+  bool show_help = false;
+  std::string json_path;
+  std::string csv_path;
+};
+
+void print_usage(std::ostream& out) {
+  out << "Usage: bench_nanobench [--epochs N] [--min-iters N] [--json PATH] "
+         "[--csv PATH] [--no-perf-counters] [--help]\n";
+}
+
+bool consume_next_arg(const std::vector<std::string_view>& args, std::size_t& index,
+                      std::string_view flag, std::string_view& value) {
+  if (index + 1U >= args.size()) {
+    std::cerr << "Error: missing value for " << flag << '\n';
+    return false;
+  }
+  ++index;
+  value = args.at(index);
+  return true;
+}
+
+bool parse_epochs_value(std::string_view text, std::size_t& epochs) {
+  const auto parsed = parse_positive_int(text);
+  if (!parsed.has_value()) {
+    std::cerr << "Error: invalid positive integer for --epochs: " << text << '\n';
+    return false;
+  }
+  const std::uint64_t value = parsed.value_or(0U);
+  if (value > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+    std::cerr << "Error: value out of range for --epochs: " << text << '\n';
+    return false;
+  }
+  epochs = static_cast<std::size_t>(value);
+  return true;
+}
+
+bool parse_min_iters_value(std::string_view text, std::uint64_t& min_iters) {
+  const auto parsed = parse_positive_int(text);
+  if (!parsed.has_value()) {
+    std::cerr << "Error: invalid positive integer for --min-iters: " << text << '\n';
+    return false;
+  }
+  min_iters = parsed.value_or(0U);
+  return true;
+}
+
+bool parse_value_option(std::string_view flag, const std::vector<std::string_view>& args,
+                        std::size_t& index, BenchOptions& options) {
+  std::string_view value;
+  if (!consume_next_arg(args, index, flag, value)) {
+    return false;
+  }
+  if (flag == "--json") {
+    options.json_path = std::string(value);
+    return true;
+  }
+  if (flag == "--csv") {
+    options.csv_path = std::string(value);
+    return true;
+  }
+  if (flag == "--epochs") {
+    return parse_epochs_value(value, options.epochs);
+  }
+  if (flag == "--min-iters") {
+    return parse_min_iters_value(value, options.min_iters);
+  }
+  return false;
+}
+
+bool parse_args(const std::vector<std::string_view>& args, BenchOptions& options) {
+  for (std::size_t index = 1U; index < args.size(); ++index) {
+    const std::string_view arg = args.at(index);
+    if (arg == "--help") {
+      options.show_help = true;
+      return true;
+    }
+    if (arg == "--no-perf-counters") {
+      options.perf_counters = false;
+      continue;
+    }
+    if (arg == "--json" || arg == "--csv" || arg == "--epochs" || arg == "--min-iters") {
+      if (!parse_value_option(arg, args, index, options)) {
+        return false;
+      }
+      continue;
+    }
+    std::cerr << "Error: unknown argument: " << arg << '\n';
+    return false;
+  }
+  return true;
+}
+
+bool write_report(ankerl::nanobench::Bench& bench, const std::string& path,
+                  const char* report_template) {
+  std::ofstream out(path);
+  if (!out.is_open()) {
+    std::cerr << "Error: cannot open report file: " << path << '\n';
+    return false;
+  }
+  bench.render(report_template, out);
+  out.flush();
+  if (!out.good()) {
+    std::cerr << "Error: failed to write report file: " << path << '\n';
+    return false;
+  }
+  return true;
+}
+
+int run_benchmarks(const BenchOptions& options) {
+  ankerl::nanobench::Bench bench;
+  bench.title("{{ project_name }} core")
+      .unit("op")
+      .epochs(options.epochs)
+      .minEpochIterations(options.min_iters)
+      .performanceCounters(options.perf_counters);
+
+  const bool file_only = !options.json_path.empty() || !options.csv_path.empty();
+  if (file_only) {
+    bench.output(nullptr);
+  }
+
+  constexpr ScoreBounds kBounds{.lower = 10, .upper = 100};
+  Score score_input = 42;
+  bench.run("clamp_score", [&]() {
+    ankerl::nanobench::doNotOptimizeAway(score_input);
+    auto clamped = clamp_score(score_input, kBounds);
+    ankerl::nanobench::doNotOptimizeAway(clamped);
+  });
+
+  std::string digits = "123456789012";
+  bench.run("parse_positive_int", [&]() {
+    ankerl::nanobench::doNotOptimizeAway(digits);
+    auto parsed = parse_positive_int(digits);
+    ankerl::nanobench::doNotOptimizeAway(parsed);
+  });
+
+  std::string raw_label = "  Hello\tWorld \nAlpha_Beta  ";
+  bench.run("normalize_label", [&]() {
+    ankerl::nanobench::doNotOptimizeAway(raw_label);
+    auto normalized = normalize_label(raw_label);
+    ankerl::nanobench::doNotOptimizeAway(normalized);
+  });
+
+  if (!options.json_path.empty()) {
+    if (!write_report(bench, options.json_path, ankerl::nanobench::templates::json())) {
+      return 1;
+    }
+  }
+  if (!options.csv_path.empty()) {
+    if (!write_report(bench, options.csv_path, ankerl::nanobench::templates::csv())) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  try {
+    const std::size_t arg_count = argc > 0 ? static_cast<std::size_t>(argc) : 0U;
+    const std::span<char*> raw_args(argv, arg_count);
+    std::vector<std::string_view> args;
+    args.reserve(raw_args.size());
+    for (const char* item : raw_args) {
+      args.emplace_back(item != nullptr ? item : "");
+    }
+    BenchOptions options;
+    if (!parse_args(args, options)) {
+      print_usage(std::cerr);
+      return 1;
+    }
+    if (options.show_help) {
+      print_usage(std::cout);
+      return 0;
+    }
+    return run_benchmarks(options);
+  } catch (const std::exception& err) {
+    std::cerr << "Error: " << err.what() << '\n';
+    return 1;
+  }
+}
