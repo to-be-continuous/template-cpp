@@ -66,11 +66,11 @@ TEST(CoreTest, NormalizeLabelTrimsLowercasesAndCollapsesWhitespace) {
 TEST(CoreTest, ConcurrentReadsAreDataRaceFree) {
   std::array<std::string, 2> results{};
   {
-    const std::jthread first([&results]() { results[0] = normalize_label("  Alpha  One "); });
-    const std::jthread second([&results]() { results[1] = normalize_label("  Beta\tTwo  "); });
+    const std::jthread first([&results]() { results.at(0) = normalize_label("  Alpha  One "); });
+    const std::jthread second([&results]() { results.at(1) = normalize_label("  Beta\tTwo  "); });
   }
-  EXPECT_EQ(results[0], "alpha-one");
-  EXPECT_EQ(results[1], "beta-two");
+  EXPECT_EQ(results.at(0), "alpha-one");
+  EXPECT_EQ(results.at(1), "beta-two");
 }
 {%- elif test_framework == 'catch2' %}
 TEST_CASE("clamp_score respects bounds", "[core]") {
@@ -120,11 +120,11 @@ TEST_CASE("normalize_label trims lowercases and collapses whitespace", "[core]")
 TEST_CASE("concurrent reads are data-race free", "[core][concurrency]") {
   std::array<std::string, 2> results{};
   {
-    const std::jthread first([&results]() { results[0] = normalize_label("  Alpha  One "); });
-    const std::jthread second([&results]() { results[1] = normalize_label("  Beta\tTwo  "); });
+    const std::jthread first([&results]() { results.at(0) = normalize_label("  Alpha  One "); });
+    const std::jthread second([&results]() { results.at(1) = normalize_label("  Beta\tTwo  "); });
   }
-  REQUIRE(results[0] == "alpha-one");
-  REQUIRE(results[1] == "beta-two");
+  REQUIRE(results.at(0) == "alpha-one");
+  REQUIRE(results.at(1) == "beta-two");
 }
 {%- else %}
 TEST_CASE("clamp_score respects bounds") {
@@ -174,10 +174,10 @@ TEST_CASE("normalize_label trims lowercases and collapses whitespace") {
 TEST_CASE("concurrent reads are data-race free") {
   std::array<std::string, 2> results{};
   {
-    const std::jthread first([&results]() { results[0] = normalize_label("  Alpha  One "); });
-    const std::jthread second([&results]() { results[1] = normalize_label("  Beta\tTwo  "); });
+    const std::jthread first([&results]() { results.at(0) = normalize_label("  Alpha  One "); });
+    const std::jthread second([&results]() { results.at(1) = normalize_label("  Beta\tTwo  "); });
   }
-  CHECK(results[0] == "alpha-one");
-  CHECK(results[1] == "beta-two");
+  CHECK(results.at(0) == "alpha-one");
+  CHECK(results.at(1) == "beta-two");
 }
 {%- endif %}
